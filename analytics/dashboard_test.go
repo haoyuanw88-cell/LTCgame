@@ -24,8 +24,14 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if strings.Contains(dashboardHTML, "t==='warn'?'整體略低'") {
 		t.Fatal("AI insight cards should not render right-side status labels")
 	}
-	if !strings.Contains(dashboardHTML, "ageGroupFilter") {
-		t.Fatal("dashboard HTML should render the age group selector")
+	if strings.Contains(dashboardHTML, "ageGroupFilter") {
+		t.Fatal("dashboard HTML should not render the age group selector")
+	}
+	if strings.Contains(dashboardHTML, "allDomainsButton") {
+		t.Fatal("dashboard HTML should not render the all-domains button")
+	}
+	if strings.Contains(dashboardHTML, "看年齡分布") {
+		t.Fatal("dashboard HTML should not render the age group control label")
 	}
 	if strings.Contains(dashboardHTML, "id=\"ageGroupChart\"") {
 		t.Fatal("dashboard HTML should not render the standalone age group chart")
