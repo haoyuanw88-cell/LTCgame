@@ -30,6 +30,12 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if strings.Contains(dashboardHTML, "id=\"ageGroupChart\"") {
 		t.Fatal("dashboard HTML should not render the standalone age group chart")
 	}
+	if strings.Contains(dashboardHTML, "item.status||'已同步'") {
+		t.Fatal("domain rows should not render score status labels on the main dashboard")
+	}
+	if !strings.Contains(dashboardHTML, "score<60?'高風險':score<75?'整體偏低':'表現良好'") {
+		t.Fatal("player lookup should keep score status labels")
+	}
 	if !strings.Contains(dashboardHTML, "playerSearchForm") {
 		t.Fatal("dashboard HTML should render player lookup form")
 	}
@@ -82,9 +88,10 @@ func TestDashboardAgeGroupLabel(t *testing.T) {
 		want     string
 	}{
 		{ageGroup: "under65", want: "65 歲以下"},
-		{ageGroup: "65_74", want: "65-74 歲"},
-		{ageGroup: "75_84", want: "75-84 歲"},
-		{ageGroup: "85plus", want: "85 歲以上"},
+		{ageGroup: "65_75", want: "65～75 歲"},
+		{ageGroup: "75_85", want: "75～85 歲"},
+		{ageGroup: "85_95", want: "85～95 歲"},
+		{ageGroup: "95plus", want: "95 歲以上"},
 		{ageGroup: "unknown", want: "未填年齡"},
 	}
 
