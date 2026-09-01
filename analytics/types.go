@@ -141,7 +141,7 @@ type AgeGroupAverage struct {
 }
 
 type AdminPlayerLookupParams struct {
-	ID string
+	PlayerID string `query:"playerId"`
 }
 
 type AdminPlayerSummary struct {

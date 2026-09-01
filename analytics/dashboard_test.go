@@ -21,7 +21,7 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "playerSearchForm") {
 		t.Fatal("dashboard HTML should render player lookup form")
 	}
-	if !strings.Contains(dashboardHTML, "/api/v1/admin/players/") {
+	if !strings.Contains(dashboardHTML, "/api/v1/admin/player?playerId=") {
 		t.Fatal("dashboard HTML should fetch the admin player lookup API")
 	}
 }
