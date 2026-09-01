@@ -33,6 +33,9 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "playerSearchForm") {
 		t.Fatal("dashboard HTML should render player lookup form")
 	}
+	if strings.Contains(dashboardHTML, "近 7 天") {
+		t.Fatal("dashboard HTML should not render the seven-day range option")
+	}
 	if strings.Contains(dashboardHTML, "全部資料") {
 		t.Fatal("dashboard HTML should not render the all-data range option")
 	}

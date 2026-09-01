@@ -815,7 +815,6 @@ const dashboardHTML = `<!doctype html>
           <button class="secondary-btn" id="playerSearchButton" type="submit">查詢玩家</button>
         </form>
         <span class="admin-account" title="目前登入帳號">{{.AdminEmail}}</span>
-        <select class="control" aria-label="資料期間"><option>近 7 天</option></select>
         <button class="icon-btn" id="refreshButton" type="button" title="重新整理" aria-label="重新整理">↻</button>
         <button class="primary-btn" id="exportButton" type="button">匯出報表</button>
         <button class="logout-btn" id="logoutButton" type="button">登出</button>
