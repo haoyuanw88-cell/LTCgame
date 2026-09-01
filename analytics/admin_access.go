@@ -103,7 +103,7 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	}
 	if _, err = tx.Exec(ctx, `
 		INSERT INTO admin_audit_log (action_cd, actor_email, target_email, detail)
-		VALUES ($1, $2, $3, jsonb_build_object('role', $4, 'displayName', $5))
+		VALUES ($1, $2, $3, jsonb_build_object('role', $4::text, 'displayName', $5::text))
 	`, action, actorEmail, email, role, displayName); err != nil {
 		return nil, err
 	}
