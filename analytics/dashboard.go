@@ -808,7 +808,6 @@ const dashboardHTML = `<!doctype html>
       <button type="button" data-section="cognitiveTrends"><span class="mark"></span>認知趨勢分析</button>
       <button type="button" data-view="ai"><span class="mark"></span>AI 數據分析</button>
       <button type="button" data-section="taskPanel"><span class="mark"></span>照護追蹤任務</button>
-      <button type="button" data-action="export"><span class="mark"></span>報表匯出</button>
       <button type="button" data-section="adminAccess"><span class="mark"></span>權限與稽核</button>
     </nav>
     <div class="side-foot"><div>資料範圍：staging</div><div>個資顯示：已遮蔽</div><div>更新頻率：30 秒</div></div>
@@ -823,7 +822,6 @@ const dashboardHTML = `<!doctype html>
         </form>
         <span class="admin-account" title="目前登入帳號">{{.AdminEmail}}</span>
         <button class="icon-btn" id="refreshButton" type="button" title="重新整理" aria-label="重新整理">↻</button>
-        <button class="primary-btn" id="exportButton" type="button">匯出報表</button>
         <button class="logout-btn" id="logoutButton" type="button">登出</button>
       </div>
     </header>
@@ -922,9 +920,9 @@ function renderAIInsights(data){const list=byId('aiInsightList');list.innerHTML=
 function renderAll(data){state.data=data;renderStats(data);renderDomains();renderTrend(data);renderTasks(data);renderGames(data);renderRecent(data);renderAIInsights(data)}
 async function refresh(){byId('loadError').style.display='none';try{const response=await fetch('/api/v1/admin/overview',{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);renderAll(await response.json())}catch(error){byId('loadError').style.display='block';setText('updated','連線失敗')}loadAdminAccess()}
 byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]'))byId('playerResult').hidden=true});byId('adminUserForm').addEventListener('submit',createAdminUser);
-document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.action==='export'){byId('exportButton').click();return}if(button.dataset.view==='ai'){setView('ai');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
+document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.view==='ai'){setView('ai');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
 function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=isAI;byId('aiPage').hidden=!isAI;setText('pageTitle',isAI?'AI 數據分析':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
-byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('exportButton').addEventListener('click',()=>{if(!state.data)return;const blob=new Blob([JSON.stringify(state.data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='ltc-dashboard-overview.json';link.click();URL.revokeObjectURL(url)});byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});refresh();setInterval(refresh,30000);
+byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});refresh();setInterval(refresh,30000);
 </script>
 </body>
 </html>`
