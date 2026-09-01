@@ -2,6 +2,10 @@ package analytics
 
 import "time"
 
+type DashboardAuthParams struct {
+	Cookie string `header:"Cookie"`
+}
+
 type GuestSignInRequest struct {
 	InstallationUID string `json:"installationUid"`
 	DisplayName     string `json:"displayName"`
@@ -148,6 +152,7 @@ type AgeGroupDomainAverages struct {
 
 type AdminPlayerLookupParams struct {
 	PlayerID string `query:"playerId"`
+	Cookie   string `header:"Cookie"`
 }
 
 type AdminPlayerSummary struct {

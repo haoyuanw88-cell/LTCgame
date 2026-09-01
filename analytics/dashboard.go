@@ -17,7 +17,13 @@ import (
 // It intentionally exposes no player names, auth identifiers, or raw answers.
 //
 //encore:api public method=GET path=/api/v1/admin/overview
-func GetDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
+func GetDashboardOverview(ctx context.Context, p *DashboardAuthParams) (*DashboardOverview, error) {
+	if p == nil {
+		return nil, unauthenticated("admin login required")
+	}
+	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
+		return nil, unauthenticated("admin login required")
+	}
 	return loadDashboardOverview(ctx)
 }
 
@@ -28,6 +34,9 @@ func GetDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 func GetAdminPlayerSummary(ctx context.Context, p *AdminPlayerLookupParams) (*AdminPlayerSummary, error) {
 	if p == nil {
 		return nil, invalidArgument("playerID is required")
+	}
+	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
+		return nil, unauthenticated("admin login required")
 	}
 	playerID := strings.ToUpper(strings.TrimSpace(p.PlayerID))
 	if !validPlayerID(playerID) {
@@ -749,13 +758,21 @@ func formatDashboardDuration(value int) string {
 //
 //encore:api public raw method=GET path=/admin/dashboard
 func Dashboard(w http.ResponseWriter, req *http.Request) {
+	session, err := adminSessionFromRequest(req)
+	if err != nil {
+		http.Redirect(w, req, "/admin/login", http.StatusSeeOther)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'")
-	if err := dashboardTemplate.Execute(w, nil); err != nil {
+	setAdminSecurityHeaders(w, false)
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+	if err := dashboardTemplate.Execute(w, DashboardPageData{AdminEmail: session.Email}); err != nil {
 		http.Error(w, "dashboard render failed", http.StatusInternalServerError)
 	}
+}
+
+type DashboardPageData struct {
+	AdminEmail string
 }
 
 var dashboardTemplate = template.Must(template.New("dashboard").Parse(dashboardHTML))
@@ -770,6 +787,7 @@ const dashboardHTML = `<!doctype html>
 :root{--bg:#f4f6f8;--surface:#fff;--ink:#1d2935;--muted:#63717c;--line:#dce3e8;--primary:#24786f;--primary-dark:#195c55;--blue:#3b72a7;--amber:#b7791f;--red:#b04444;--sidebar:#1f3438;--shadow:0 14px 38px rgba(23,38,51,.08)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif}button,select,input{font:inherit}.shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr)}.sidebar{background:var(--sidebar);color:#eef7f5;padding:24px 18px;position:sticky;top:0;height:100vh}.brand{font-size:20px;font-weight:900;line-height:1.25;margin-bottom:24px}.brand span{display:block;color:#9fd2c9;font-size:12px;letter-spacing:.12em;margin-top:5px}.nav{display:grid;gap:6px}.nav button{width:100%;display:flex;align-items:center;gap:10px;color:#dbe9e7;background:transparent;border:0;border-radius:8px;padding:11px 12px;text-align:left;cursor:pointer}.nav button:hover,.nav button.active{background:#31555a;color:#fff}.mark{width:8px;height:8px;border-radius:50%;background:#79c7bb;flex:0 0 auto}.side-foot{position:absolute;left:18px;right:18px;bottom:20px;border-top:1px solid rgba(255,255,255,.14);padding-top:16px;color:#b6cfcb;font-size:13px;line-height:1.55}.main{padding:26px 30px 48px;min-width:0}.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}.eyebrow{color:var(--primary);font-size:12px;font-weight:900;letter-spacing:.12em}h1{margin:5px 0 0;font-size:30px;letter-spacing:0}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.control,.player-input{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 12px;color:var(--ink);min-height:42px}.player-search{display:flex;align-items:center;gap:8px}.player-input{width:132px;text-transform:uppercase}.icon-btn,.primary-btn,.secondary-btn{border:0;border-radius:8px;min-height:42px;cursor:pointer;font-weight:800}.icon-btn{width:42px;background:#fff;border:1px solid var(--line);color:var(--ink)}.icon-btn:hover{background:#f7fafb;border-color:#b8c6ce}.primary-btn{background:var(--primary);color:#fff;padding:10px 15px}.primary-btn:hover{background:var(--primary-dark)}.secondary-btn{background:#fff;border:1px solid var(--line);color:var(--primary-dark);padding:10px 12px}.secondary-btn:hover{background:#f7fafb;border-color:#b8c6ce}.live{display:inline-flex;align-items:center;gap:9px;font-weight:800;color:var(--primary-dark)}.dot{width:10px;height:10px;border-radius:50%;background:#28a16d;box-shadow:0 0 0 5px rgba(40,161,109,.14)}.grid{display:grid;gap:16px}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}.stat{padding:18px;min-width:0;overflow:hidden}.label{color:var(--muted);font-size:13px;font-weight:800}.value{font-size:31px;font-weight:950;margin-top:9px}.delta{display:block;max-width:100%;font-size:13px;color:var(--primary);font-weight:800;line-height:1.35;margin-top:6px;white-space:normal;overflow-wrap:anywhere}.layout{grid-template-columns:minmax(0,1.55fr) minmax(330px,.9fr);align-items:start;margin-top:16px}.panel{padding:20px}.panel.is-focus{outline:3px solid rgba(36,120,111,.24);outline-offset:3px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}h2{font-size:19px;margin:0}.muted{color:var(--muted)}.player-result{margin-bottom:16px}.player-result[hidden]{display:none}.player-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.player-summary-item{border:1px solid var(--line);border-radius:8px;padding:11px;background:#fbfcfd}.player-summary-item strong{display:block;font-size:18px;margin-top:4px}.player-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}.compact-list{display:grid;gap:8px}.compact-row{display:grid;grid-template-columns:1fr auto;gap:10px;border-bottom:1px solid var(--line);padding:7px 0}.close-btn{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:20px;line-height:1}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tab{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:800;cursor:pointer}.tab.active{background:var(--primary);border-color:var(--primary);color:#fff}.domain-list{display:grid;gap:10px}.age-section{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.age-chart-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:10px}.age-chart-head h3{font-size:15px;margin:0}.age-chart{height:178px;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));align-items:end;gap:12px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 8px 0}.age-col{display:flex;min-width:0;height:100%;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px}.age-score{font-size:12px;font-weight:950;color:var(--ink)}.age-bar{width:100%;max-width:38px;min-height:6px;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--blue),var(--primary));transition:height .35s}.age-bar.warn{background:var(--amber)}.age-bar.risk{background:var(--red)}.age-count{font-size:11px;color:var(--muted);white-space:nowrap}.domain-row{display:grid;grid-template-columns:minmax(155px,1fr) minmax(130px,1.2fr) 92px 92px;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd}.bar-track{height:10px;border-radius:999px;background:#e8edf1;overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--primary);width:0;transition:width .35s}.domain-row.warn .bar-fill{background:var(--amber)}.domain-row.risk .bar-fill{background:var(--red)}.score{font-weight:950;text-align:right}.pill{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:900;background:#e9f4f1;color:var(--primary-dark);white-space:nowrap}.pill.warn{background:#fff5df;color:#8a5a13}.pill.risk{background:#fdebea;color:#9c3333}.pill.neutral{background:#edf1f6;color:#4d6275}.trend-wrap{height:232px;display:flex;align-items:flex-end;gap:10px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:16px 8px 0;margin-top:8px}.trend-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;height:100%;min-width:0}.trend-bar{width:100%;max-width:34px;background:linear-gradient(180deg,var(--blue),var(--primary));border-radius:6px 6px 0 0}.trend-bar.zero{background:transparent}.trend-label{font-size:12px;color:var(--muted);white-space:nowrap}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;letter-spacing:.04em}tbody tr:hover{background:#f8fafb}.task-list{display:grid;gap:10px}.task{display:grid;grid-template-columns:1fr auto;gap:12px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fbfcfd}.task strong{display:block;margin-bottom:5px}.task-meta{color:var(--muted);font-size:13px}.view{display:block}.view[hidden]{display:none}.ai-page{margin-top:16px}.ai-scope{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}.ai-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.ai-card{padding:16px;display:grid;gap:10px}.ai-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.ai-card h3{margin:0;font-size:17px}.ai-card p{margin:0;color:var(--muted);line-height:1.7}.ai-source{font-size:12px;font-weight:900;color:var(--primary);letter-spacing:.04em}.empty,.error{display:none;text-align:center;color:var(--muted);padding:30px 10px;font-weight:800}.error{color:var(--red)}
 .domain-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.age-filter{min-width:150px}
+.admin-account{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px;font-weight:800}.logout-btn{border:1px solid var(--line);border-radius:8px;min-height:42px;background:#fff;color:var(--ink);padding:10px 13px;cursor:pointer;font-weight:800}.logout-btn:hover{background:#f7fafb;border-color:#b8c6ce}
 @media(max-width:1040px){.shell{grid-template-columns:1fr}.sidebar{position:relative;height:auto}.side-foot{position:static;margin-top:22px}.layout,.stats,.ai-list,.player-detail-grid,.player-summary-grid{grid-template-columns:1fr}.main{padding:22px 18px 38px}}@media(max-width:680px){.topbar,.panel-head{flex-direction:column;align-items:stretch}.actions,.player-search{width:100%}.control,.primary-btn,.player-input,.secondary-btn{width:100%}.domain-row{grid-template-columns:1fr}.score{text-align:left}.hide-sm{display:none}h1{font-size:25px}.value{font-size:28px}}
 </style>
 </head>
@@ -796,9 +814,11 @@ const dashboardHTML = `<!doctype html>
           <input class="player-input" id="playerIdInput" name="playerID" placeholder="玩家 ID" aria-label="玩家 ID">
           <button class="secondary-btn" id="playerSearchButton" type="submit">查詢玩家</button>
         </form>
+        <span class="admin-account" title="目前登入帳號">{{.AdminEmail}}</span>
         <select class="control" aria-label="資料期間"><option>近 7 天</option><option>全部資料</option></select>
         <button class="icon-btn" id="refreshButton" type="button" title="重新整理" aria-label="重新整理">↻</button>
         <button class="primary-btn" id="exportButton" type="button">匯出報表</button>
+        <button class="logout-btn" id="logoutButton" type="button">登出</button>
       </div>
     </header>
     <section class="panel player-result" id="playerResult" hidden></section>
@@ -882,7 +902,7 @@ byId('allDomainsButton').addEventListener('click',()=>{state.ageGroup='all';rend
 byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]'))byId('playerResult').hidden=true});
 document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.action==='export'){byId('exportButton').click();return}if(button.dataset.view==='ai'){setView('ai');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
 function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=isAI;byId('aiPage').hidden=!isAI;setText('pageTitle',isAI?'AI 數據分析':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
-byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('exportButton').addEventListener('click',()=>{if(!state.data)return;const blob=new Blob([JSON.stringify(state.data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='ltc-dashboard-overview.json';link.click();URL.revokeObjectURL(url)});refresh();setInterval(refresh,30000);
+byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('exportButton').addEventListener('click',()=>{if(!state.data)return;const blob=new Blob([JSON.stringify(state.data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='ltc-dashboard-overview.json';link.click();URL.revokeObjectURL(url)});byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});refresh();setInterval(refresh,30000);
 </script>
 </body>
 </html>`

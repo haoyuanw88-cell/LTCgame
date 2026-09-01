@@ -15,7 +15,8 @@ import (
 )
 
 var secrets struct {
-	AccessTokenKey string
+	AccessTokenKey  string
+	AdminSessionKey string
 }
 
 type AuthParams struct {
