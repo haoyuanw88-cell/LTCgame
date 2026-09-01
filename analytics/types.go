@@ -140,6 +140,27 @@ type AgeGroupAverage struct {
 	Status       string  `json:"status"`
 }
 
+type AdminPlayerLookupParams struct {
+	PlayerID string
+}
+
+type AdminPlayerSummary struct {
+	PlayerID       string                   `json:"playerId"`
+	Age            int                      `json:"age"`
+	AgeGroup       string                   `json:"ageGroup"`
+	Sex            string                   `json:"sex"`
+	EducationYears int                      `json:"educationYears"`
+	WalletBalance  int                      `json:"walletBalance"`
+	SessionCount   int                      `json:"sessionCount"`
+	AverageScore   float64                  `json:"averageScore"`
+	AlertCount     int                      `json:"alertCount"`
+	CreatedAt      string                   `json:"createdAt"`
+	LastSeenAt     string                   `json:"lastSeenAt"`
+	LastPlayedAt   string                   `json:"lastPlayedAt"`
+	DomainAverages []DomainAverage          `json:"domainAverages"`
+	RecentSessions []DashboardRecentSession `json:"recentSessions"`
+}
+
 type DashboardTrendPoint struct {
 	Date     string `json:"date"`
 	Sessions int    `json:"sessions"`

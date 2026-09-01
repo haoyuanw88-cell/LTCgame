@@ -2,11 +2,15 @@ package analytics
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
 	"strings"
 	"time"
+
+	"encore.dev/beta/errs"
+	"encore.dev/storage/sqldb"
 )
 
 // GetDashboardOverview returns the aggregate data used by the admin page.
@@ -15,6 +19,21 @@ import (
 //encore:api public method=GET path=/api/v1/admin/overview
 func GetDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 	return loadDashboardOverview(ctx)
+}
+
+// GetAdminPlayerSummary returns one player's admin-safe summary for the dashboard.
+// It does not expose auth identifiers, player names, or raw trial answers.
+//
+//encore:api public method=GET path=/api/v1/admin/players/:playerID
+func GetAdminPlayerSummary(ctx context.Context, p *AdminPlayerLookupParams) (*AdminPlayerSummary, error) {
+	if p == nil {
+		return nil, invalidArgument("playerID is required")
+	}
+	playerID := strings.ToUpper(strings.TrimSpace(p.PlayerID))
+	if !validPlayerID(playerID) {
+		return nil, invalidArgument("playerID must use the P000000 format")
+	}
+	return loadAdminPlayerSummary(ctx, playerID)
 }
 
 func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
@@ -82,6 +101,73 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 	return overview, nil
 }
 
+func loadAdminPlayerSummary(ctx context.Context, playerID string) (*AdminPlayerSummary, error) {
+	var response AdminPlayerSummary
+	var ageGroupCode, sexCode string
+	if err := db.QueryRow(ctx, `
+		SELECT
+			TRIM(p.p_id),
+			COALESCE(EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt))::int, 0),
+			CASE
+				WHEN p.birth_dt IS NULL THEN 'unknown'
+				WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 65 THEN 'under65'
+				WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 75 THEN '65_74'
+				WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 85 THEN '75_84'
+				ELSE '85plus'
+			END,
+			COALESCE(TRIM(p.sex_cd), ''),
+			COALESCE(p.edu_yrs, 0)::int,
+			COALESCE(w.bal, 0)::int,
+			COUNT(DISTINCT s.s_id)::int,
+			COALESCE(ROUND(AVG(m.m_val)::numeric, 1)::float8, 0),
+			(COUNT(m.m_id) FILTER (WHERE m.valid_yn = FALSE OR m.m_val < 60))::int,
+			TO_CHAR(p.create_dt, 'YYYY-MM-DD'),
+			TO_CHAR(p.last_seen_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
+			COALESCE(TO_CHAR(MAX(s.done_dt), 'YYYY-MM-DD'), '')
+		FROM player p
+		LEFT JOIN wallet w ON w.p_id = p.p_id
+		LEFT JOIN game_session s ON s.p_id = p.p_id
+		LEFT JOIN metric m
+			ON m.s_id = s.s_id
+			AND m.metric_cd = 'TPI'
+		WHERE p.p_id = $1
+		GROUP BY p.p_id, p.birth_dt, p.sex_cd, p.edu_yrs, p.create_dt, p.last_seen_ts, w.bal
+	`, playerID).Scan(
+		&response.PlayerID,
+		&response.Age,
+		&ageGroupCode,
+		&sexCode,
+		&response.EducationYears,
+		&response.WalletBalance,
+		&response.SessionCount,
+		&response.AverageScore,
+		&response.AlertCount,
+		&response.CreatedAt,
+		&response.LastSeenAt,
+		&response.LastPlayedAt,
+	); err != nil {
+		if errors.Is(err, sqldb.ErrNoRows) {
+			return nil, &errs.Error{Code: errs.NotFound, Message: "player not found"}
+		}
+		return nil, err
+	}
+	response.AgeGroup = dashboardAgeGroupLabel(ageGroupCode)
+	response.Sex = dashboardSexLabel(sexCode)
+	response.DomainAverages = make([]DomainAverage, 0)
+	response.RecentSessions = make([]DashboardRecentSession, 0)
+
+	var err error
+	response.DomainAverages, err = loadPlayerDomainAverages(ctx, playerID)
+	if err != nil {
+		return nil, err
+	}
+	response.RecentSessions, err = loadPlayerRecentSessions(ctx, playerID)
+	if err != nil {
+		return nil, err
+	}
+	return &response, nil
+}
+
 func loadDomainAverages(ctx context.Context) ([]DomainAverage, error) {
 	rows, err := db.Query(ctx, `
 		SELECT
@@ -107,6 +193,39 @@ func loadDomainAverages(ctx context.Context) ([]DomainAverage, error) {
 		}
 		item.Label = dashboardDomainLabel(item.Domain)
 		item.Trend = "實際資料"
+		item.Status = dashboardScoreStatus(item.AverageScore)
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func loadPlayerDomainAverages(ctx context.Context, playerID string) ([]DomainAverage, error) {
+	rows, err := db.Query(ctx, `
+		SELECT
+			m.dmn_cd,
+			ROUND(AVG(m.m_val)::numeric, 1)::float8,
+			COUNT(*)::int,
+			BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60)
+		FROM metric m
+		JOIN game_session s ON s.s_id = m.s_id
+		WHERE s.p_id = $1
+		  AND m.metric_cd = 'TPI'
+		GROUP BY m.dmn_cd
+		ORDER BY m.dmn_cd
+	`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	items := make([]DomainAverage, 0)
+	for rows.Next() {
+		var item DomainAverage
+		if err = rows.Scan(&item.Domain, &item.AverageScore, &item.RecordCount, &item.HasInvalid); err != nil {
+			return nil, err
+		}
+		item.Label = dashboardDomainLabel(item.Domain)
+		item.Trend = "玩家資料"
 		item.Status = dashboardScoreStatus(item.AverageScore)
 		items = append(items, item)
 	}
@@ -383,6 +502,54 @@ func loadRecentSessions(ctx context.Context) ([]DashboardRecentSession, error) {
 	return sessions, rows.Err()
 }
 
+func loadPlayerRecentSessions(ctx context.Context, playerID string) ([]DashboardRecentSession, error) {
+	rows, err := db.Query(ctx, `
+		SELECT
+			s.p_id,
+			s.game_cd,
+			COALESCE(ROUND(AVG(m.m_val))::int, 0) AS score,
+			s.dur_ms,
+			TO_CHAR(s.done_dt, 'MM/DD') AS played_at,
+			COALESCE(BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60), FALSE) AS has_alert
+		FROM game_session s
+		LEFT JOIN metric m
+			ON m.s_id = s.s_id
+			AND m.metric_cd = 'TPI'
+		WHERE s.p_id = $1
+		GROUP BY s.s_id, s.p_id, s.game_cd, s.dur_ms, s.done_dt
+		ORDER BY s.done_dt DESC, s.s_id DESC
+		LIMIT 6
+	`, playerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	sessions := make([]DashboardRecentSession, 0)
+	for rows.Next() {
+		var score, durationMS int
+		var sessionPlayerID string
+		var gameName, playedAt string
+		var hasAlert bool
+		if err = rows.Scan(&sessionPlayerID, &gameName, &score, &durationMS, &playedAt, &hasAlert); err != nil {
+			return nil, err
+		}
+		status := "完成"
+		if hasAlert {
+			status = "需複核"
+		}
+		sessions = append(sessions, DashboardRecentSession{
+			PlayerID: strings.TrimSpace(sessionPlayerID),
+			Game:     dashboardGameLabel(gameName),
+			Score:    score,
+			Duration: formatDashboardDuration(durationMS),
+			PlayedAt: playedAt,
+			Status:   status,
+		})
+	}
+	return sessions, rows.Err()
+}
+
 func dashboardDomainLabel(domain string) string {
 	switch strings.ToUpper(strings.TrimSpace(domain)) {
 	case "ATT", "ATTENTION_INHIBITION":
@@ -413,6 +580,21 @@ func dashboardDomainLabel(domain string) string {
 		return "未分類"
 	default:
 		return strings.ReplaceAll(domain, "_", " ")
+	}
+}
+
+func dashboardSexLabel(sex string) string {
+	switch strings.ToUpper(strings.TrimSpace(sex)) {
+	case "M":
+		return "男"
+	case "F":
+		return "女"
+	case "X":
+		return "其他"
+	case "N", "":
+		return "未填"
+	default:
+		return strings.TrimSpace(sex)
 	}
 }
 
@@ -513,8 +695,8 @@ const dashboardHTML = `<!doctype html>
 <title>LTC 認知遊戲後台管理系統</title>
 <style>
 :root{--bg:#f4f6f8;--surface:#fff;--ink:#1d2935;--muted:#63717c;--line:#dce3e8;--primary:#24786f;--primary-dark:#195c55;--blue:#3b72a7;--amber:#b7791f;--red:#b04444;--sidebar:#1f3438;--shadow:0 14px 38px rgba(23,38,51,.08)}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif}button,select{font:inherit}.shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr)}.sidebar{background:var(--sidebar);color:#eef7f5;padding:24px 18px;position:sticky;top:0;height:100vh}.brand{font-size:20px;font-weight:900;line-height:1.25;margin-bottom:24px}.brand span{display:block;color:#9fd2c9;font-size:12px;letter-spacing:.12em;margin-top:5px}.nav{display:grid;gap:6px}.nav button{width:100%;display:flex;align-items:center;gap:10px;color:#dbe9e7;background:transparent;border:0;border-radius:8px;padding:11px 12px;text-align:left;cursor:pointer}.nav button:hover,.nav button.active{background:#31555a;color:#fff}.mark{width:8px;height:8px;border-radius:50%;background:#79c7bb;flex:0 0 auto}.side-foot{position:absolute;left:18px;right:18px;bottom:20px;border-top:1px solid rgba(255,255,255,.14);padding-top:16px;color:#b6cfcb;font-size:13px;line-height:1.55}.main{padding:26px 30px 48px;min-width:0}.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}.eyebrow{color:var(--primary);font-size:12px;font-weight:900;letter-spacing:.12em}h1{margin:5px 0 0;font-size:30px;letter-spacing:0}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.control{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 12px;color:var(--ink);min-height:42px}.icon-btn,.primary-btn{border:0;border-radius:8px;min-height:42px;cursor:pointer;font-weight:800}.icon-btn{width:42px;background:#fff;border:1px solid var(--line);color:var(--ink)}.icon-btn:hover{background:#f7fafb;border-color:#b8c6ce}.primary-btn{background:var(--primary);color:#fff;padding:10px 15px}.primary-btn:hover{background:var(--primary-dark)}.live{display:inline-flex;align-items:center;gap:9px;font-weight:800;color:var(--primary-dark)}.dot{width:10px;height:10px;border-radius:50%;background:#28a16d;box-shadow:0 0 0 5px rgba(40,161,109,.14)}.grid{display:grid;gap:16px}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}.stat{padding:18px;min-width:0;overflow:hidden}.label{color:var(--muted);font-size:13px;font-weight:800}.value{font-size:31px;font-weight:950;margin-top:9px}.delta{display:block;max-width:100%;font-size:13px;color:var(--primary);font-weight:800;line-height:1.35;margin-top:6px;white-space:normal;overflow-wrap:anywhere}.layout{grid-template-columns:minmax(0,1.55fr) minmax(330px,.9fr);align-items:start;margin-top:16px}.panel{padding:20px}.panel.is-focus{outline:3px solid rgba(36,120,111,.24);outline-offset:3px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}h2{font-size:19px;margin:0}.muted{color:var(--muted)}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tab{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:800;cursor:pointer}.tab.active{background:var(--primary);border-color:var(--primary);color:#fff}.domain-list{display:grid;gap:10px}.age-section{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.age-chart-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:10px}.age-chart-head h3{font-size:15px;margin:0}.age-chart{height:178px;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));align-items:end;gap:12px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 8px 0}.age-col{display:flex;min-width:0;height:100%;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px}.age-score{font-size:12px;font-weight:950;color:var(--ink)}.age-bar{width:100%;max-width:38px;min-height:6px;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--blue),var(--primary));transition:height .35s}.age-bar.warn{background:var(--amber)}.age-bar.risk{background:var(--red)}.age-count{font-size:11px;color:var(--muted);white-space:nowrap}.domain-row{display:grid;grid-template-columns:minmax(155px,1fr) minmax(130px,1.2fr) 92px 92px;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd}.bar-track{height:10px;border-radius:999px;background:#e8edf1;overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--primary);width:0;transition:width .35s}.domain-row.warn .bar-fill{background:var(--amber)}.domain-row.risk .bar-fill{background:var(--red)}.score{font-weight:950;text-align:right}.pill{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:900;background:#e9f4f1;color:var(--primary-dark);white-space:nowrap}.pill.warn{background:#fff5df;color:#8a5a13}.pill.risk{background:#fdebea;color:#9c3333}.pill.neutral{background:#edf1f6;color:#4d6275}.trend-wrap{height:232px;display:flex;align-items:flex-end;gap:10px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:16px 8px 0;margin-top:8px}.trend-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;height:100%;min-width:0}.trend-bar{width:100%;max-width:34px;background:linear-gradient(180deg,var(--blue),var(--primary));border-radius:6px 6px 0 0}.trend-bar.zero{background:transparent}.trend-label{font-size:12px;color:var(--muted);white-space:nowrap}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;letter-spacing:.04em}tbody tr:hover{background:#f8fafb}.task-list{display:grid;gap:10px}.task{display:grid;grid-template-columns:1fr auto;gap:12px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fbfcfd}.task strong{display:block;margin-bottom:5px}.task-meta{color:var(--muted);font-size:13px}.view{display:block}.view[hidden]{display:none}.ai-page{margin-top:16px}.ai-scope{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}.ai-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.ai-card{padding:16px;display:grid;gap:10px}.ai-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.ai-card h3{margin:0;font-size:17px}.ai-card p{margin:0;color:var(--muted);line-height:1.7}.ai-source{font-size:12px;font-weight:900;color:var(--primary);letter-spacing:.04em}.empty,.error{display:none;text-align:center;color:var(--muted);padding:30px 10px;font-weight:800}.error{color:var(--red)}
-@media(max-width:1040px){.shell{grid-template-columns:1fr}.sidebar{position:relative;height:auto}.side-foot{position:static;margin-top:22px}.layout,.stats,.ai-list{grid-template-columns:1fr}.main{padding:22px 18px 38px}}@media(max-width:680px){.topbar,.panel-head{flex-direction:column;align-items:stretch}.actions{width:100%}.control,.primary-btn{width:100%}.domain-row{grid-template-columns:1fr}.score{text-align:left}.hide-sm{display:none}h1{font-size:25px}.value{font-size:28px}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif}button,select,input{font:inherit}.shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr)}.sidebar{background:var(--sidebar);color:#eef7f5;padding:24px 18px;position:sticky;top:0;height:100vh}.brand{font-size:20px;font-weight:900;line-height:1.25;margin-bottom:24px}.brand span{display:block;color:#9fd2c9;font-size:12px;letter-spacing:.12em;margin-top:5px}.nav{display:grid;gap:6px}.nav button{width:100%;display:flex;align-items:center;gap:10px;color:#dbe9e7;background:transparent;border:0;border-radius:8px;padding:11px 12px;text-align:left;cursor:pointer}.nav button:hover,.nav button.active{background:#31555a;color:#fff}.mark{width:8px;height:8px;border-radius:50%;background:#79c7bb;flex:0 0 auto}.side-foot{position:absolute;left:18px;right:18px;bottom:20px;border-top:1px solid rgba(255,255,255,.14);padding-top:16px;color:#b6cfcb;font-size:13px;line-height:1.55}.main{padding:26px 30px 48px;min-width:0}.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}.eyebrow{color:var(--primary);font-size:12px;font-weight:900;letter-spacing:.12em}h1{margin:5px 0 0;font-size:30px;letter-spacing:0}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.control,.player-input{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 12px;color:var(--ink);min-height:42px}.player-search{display:flex;align-items:center;gap:8px}.player-input{width:132px;text-transform:uppercase}.icon-btn,.primary-btn,.secondary-btn{border:0;border-radius:8px;min-height:42px;cursor:pointer;font-weight:800}.icon-btn{width:42px;background:#fff;border:1px solid var(--line);color:var(--ink)}.icon-btn:hover{background:#f7fafb;border-color:#b8c6ce}.primary-btn{background:var(--primary);color:#fff;padding:10px 15px}.primary-btn:hover{background:var(--primary-dark)}.secondary-btn{background:#fff;border:1px solid var(--line);color:var(--primary-dark);padding:10px 12px}.secondary-btn:hover{background:#f7fafb;border-color:#b8c6ce}.live{display:inline-flex;align-items:center;gap:9px;font-weight:800;color:var(--primary-dark)}.dot{width:10px;height:10px;border-radius:50%;background:#28a16d;box-shadow:0 0 0 5px rgba(40,161,109,.14)}.grid{display:grid;gap:16px}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}.stat{padding:18px;min-width:0;overflow:hidden}.label{color:var(--muted);font-size:13px;font-weight:800}.value{font-size:31px;font-weight:950;margin-top:9px}.delta{display:block;max-width:100%;font-size:13px;color:var(--primary);font-weight:800;line-height:1.35;margin-top:6px;white-space:normal;overflow-wrap:anywhere}.layout{grid-template-columns:minmax(0,1.55fr) minmax(330px,.9fr);align-items:start;margin-top:16px}.panel{padding:20px}.panel.is-focus{outline:3px solid rgba(36,120,111,.24);outline-offset:3px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}h2{font-size:19px;margin:0}.muted{color:var(--muted)}.player-result{margin-bottom:16px}.player-result[hidden]{display:none}.player-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.player-summary-item{border:1px solid var(--line);border-radius:8px;padding:11px;background:#fbfcfd}.player-summary-item strong{display:block;font-size:18px;margin-top:4px}.player-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}.compact-list{display:grid;gap:8px}.compact-row{display:grid;grid-template-columns:1fr auto;gap:10px;border-bottom:1px solid var(--line);padding:7px 0}.close-btn{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:20px;line-height:1}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tab{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:800;cursor:pointer}.tab.active{background:var(--primary);border-color:var(--primary);color:#fff}.domain-list{display:grid;gap:10px}.age-section{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.age-chart-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:10px}.age-chart-head h3{font-size:15px;margin:0}.age-chart{height:178px;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));align-items:end;gap:12px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 8px 0}.age-col{display:flex;min-width:0;height:100%;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px}.age-score{font-size:12px;font-weight:950;color:var(--ink)}.age-bar{width:100%;max-width:38px;min-height:6px;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--blue),var(--primary));transition:height .35s}.age-bar.warn{background:var(--amber)}.age-bar.risk{background:var(--red)}.age-count{font-size:11px;color:var(--muted);white-space:nowrap}.domain-row{display:grid;grid-template-columns:minmax(155px,1fr) minmax(130px,1.2fr) 92px 92px;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd}.bar-track{height:10px;border-radius:999px;background:#e8edf1;overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--primary);width:0;transition:width .35s}.domain-row.warn .bar-fill{background:var(--amber)}.domain-row.risk .bar-fill{background:var(--red)}.score{font-weight:950;text-align:right}.pill{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:900;background:#e9f4f1;color:var(--primary-dark);white-space:nowrap}.pill.warn{background:#fff5df;color:#8a5a13}.pill.risk{background:#fdebea;color:#9c3333}.pill.neutral{background:#edf1f6;color:#4d6275}.trend-wrap{height:232px;display:flex;align-items:flex-end;gap:10px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:16px 8px 0;margin-top:8px}.trend-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;height:100%;min-width:0}.trend-bar{width:100%;max-width:34px;background:linear-gradient(180deg,var(--blue),var(--primary));border-radius:6px 6px 0 0}.trend-bar.zero{background:transparent}.trend-label{font-size:12px;color:var(--muted);white-space:nowrap}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;letter-spacing:.04em}tbody tr:hover{background:#f8fafb}.task-list{display:grid;gap:10px}.task{display:grid;grid-template-columns:1fr auto;gap:12px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fbfcfd}.task strong{display:block;margin-bottom:5px}.task-meta{color:var(--muted);font-size:13px}.view{display:block}.view[hidden]{display:none}.ai-page{margin-top:16px}.ai-scope{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}.ai-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.ai-card{padding:16px;display:grid;gap:10px}.ai-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.ai-card h3{margin:0;font-size:17px}.ai-card p{margin:0;color:var(--muted);line-height:1.7}.ai-source{font-size:12px;font-weight:900;color:var(--primary);letter-spacing:.04em}.empty,.error{display:none;text-align:center;color:var(--muted);padding:30px 10px;font-weight:800}.error{color:var(--red)}
+@media(max-width:1040px){.shell{grid-template-columns:1fr}.sidebar{position:relative;height:auto}.side-foot{position:static;margin-top:22px}.layout,.stats,.ai-list,.player-detail-grid,.player-summary-grid{grid-template-columns:1fr}.main{padding:22px 18px 38px}}@media(max-width:680px){.topbar,.panel-head{flex-direction:column;align-items:stretch}.actions,.player-search{width:100%}.control,.primary-btn,.player-input,.secondary-btn{width:100%}.domain-row{grid-template-columns:1fr}.score{text-align:left}.hide-sm{display:none}h1{font-size:25px}.value{font-size:28px}}
 </style>
 </head>
 <body>
@@ -536,11 +718,16 @@ const dashboardHTML = `<!doctype html>
     <header class="topbar">
       <div><div class="eyebrow" id="pageEyebrow">LONG-TERM CARE GAME ANALYTICS</div><h1 id="pageTitle">後台管理系統</h1></div>
       <div class="actions">
+        <form class="player-search" id="playerSearchForm" autocomplete="off">
+          <input class="player-input" id="playerIdInput" name="playerID" placeholder="玩家 ID" aria-label="玩家 ID">
+          <button class="secondary-btn" id="playerSearchButton" type="submit">查詢玩家</button>
+        </form>
         <select class="control" aria-label="資料期間"><option>近 7 天</option><option>全部資料</option></select>
         <button class="icon-btn" id="refreshButton" type="button" title="重新整理" aria-label="重新整理">↻</button>
         <button class="primary-btn" id="exportButton" type="button">匯出報表</button>
       </div>
     </header>
+    <section class="panel player-result" id="playerResult" hidden></section>
     <div class="view" id="dashboardPage">
     <section class="grid stats" id="dashboardStats" aria-label="營運摘要">
       <article class="card stat"><div class="label">目前在線人數</div><div class="value" id="online">-</div><div class="delta">近 5 分鐘的玩家人數</div></article>
@@ -601,8 +788,12 @@ const dashboardHTML = `<!doctype html>
 </div>
 <script>
 const state={filter:'all',data:null};const formatter=new Intl.NumberFormat('zh-TW');function byId(id){return document.getElementById(id)}function setText(id,value){byId(id).textContent=value}
+function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function tone(item){if(item.averageScore<60)return 'risk';if(item.averageScore<75)return 'warn';return ''}
 function renderStats(data){setText('online',formatter.format(data.onlineUsers||0));setText('sessions',formatter.format(data.completedSessions||0));setText('todaySessions',formatter.format(data.todaySessions||0));setText('alerts',formatter.format(data.activeAlerts||0));const stamp=data.generatedAtUtc?new Date(data.generatedAtUtc):new Date();const updated='已更新 '+stamp.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});setText('updated',updated);setText('aiUpdated',updated)}
+function showPlayerMessage(title,body,level){const panel=byId('playerResult');panel.hidden=false;const t=level==='risk'?'risk':level==='warn'?'warn':'neutral';panel.innerHTML='<div class="panel-head"><div><h2>'+esc(title)+'</h2><div class="muted">'+esc(body)+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><span class="pill '+t+'">'+(t==='risk'?'查詢失敗':t==='warn'?'請確認':'已同步')+'</span>'}
+function renderPlayerSummary(player){const domains=(player.domainAverages||[]).map(item=>'<div class="compact-row"><span>'+esc(item.label||item.domain)+'</span><strong>'+Number(item.averageScore||0).toFixed(1)+'分</strong></div>').join('')||'<div class="muted">尚無領域分數</div>';const recent=(player.recentSessions||[]).map(item=>'<div class="compact-row"><span>'+esc(item.playedAt)+' · '+esc(item.game)+'</span><strong>'+esc(item.score)+'分</strong></div>').join('')||'<div class="muted">尚無遊戲紀錄</div>';const score=Number(player.averageScore||0);const scoreTone=score<60?'risk':score<75?'warn':'neutral';const age=player.age?player.age+' 歲':'未填';byId('playerResult').hidden=false;byId('playerResult').innerHTML='<div class="panel-head"><div><h2>玩家資料查詢</h2><div class="muted">'+esc(player.playerId)+' · '+esc(player.ageGroup||'未填年齡')+' · 最近遊玩 '+esc(player.lastPlayedAt||'尚無紀錄')+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><div class="player-summary-grid"><div class="player-summary-item"><div class="label">平均分</div><strong>'+score.toFixed(1)+'</strong><span class="pill '+scoreTone+'">'+esc(score<60?'高風險':score<75?'整體偏低':'表現良好')+'</span></div><div class="player-summary-item"><div class="label">完成遊戲</div><strong>'+formatter.format(player.sessionCount||0)+'</strong><div class="muted">警示 '+formatter.format(player.alertCount||0)+' 筆</div></div><div class="player-summary-item"><div class="label">基本資料</div><strong>'+esc(age)+'</strong><div class="muted">'+esc(player.sex||'未填')+' · 教育 '+formatter.format(player.educationYears||0)+' 年</div></div><div class="player-summary-item"><div class="label">錢包餘額</div><strong>'+formatter.format(player.walletBalance||0)+'</strong><div class="muted">建立 '+esc(player.createdAt||'-')+'</div></div></div><div class="player-detail-grid"><div><h3>認知領域平均</h3><div class="compact-list">'+domains+'</div></div><div><h3>最近遊戲紀錄</h3><div class="compact-list">'+recent+'</div></div></div>'}
+async function searchPlayer(event){event.preventDefault();const input=byId('playerIdInput');const button=byId('playerSearchButton');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}button.disabled=true;button.textContent='查詢中';try{const response=await fetch('/api/v1/admin/players/'+encodeURIComponent(playerID),{cache:'no-store'});if(response.status===404){showPlayerMessage('找不到玩家',playerID+' 不在目前 staging 資料中。','warn');return}if(!response.ok)throw new Error('HTTP '+response.status);renderPlayerSummary(await response.json())}catch(error){showPlayerMessage('暫時無法查詢玩家','請稍後再試，或重新整理 dashboard。','risk')}finally{button.disabled=false;button.textContent='查詢玩家'}}
 function renderDomains(){const list=byId('domainList');list.innerHTML='';const rows=(state.data?.cognitiveAverages||[]).filter(item=>{const t=tone(item);if(state.filter==='review')return t;if(state.filter==='good')return !t;return true});byId('domainEmpty').style.display=rows.length?'none':'block';for(const item of rows){const t=tone(item);const row=document.createElement('div');row.className='domain-row '+t;row.innerHTML='<div><strong>'+(item.label||item.domain)+'</strong><div class="muted">'+(item.recordCount||0)+' 筆遊戲紀錄</div></div><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(0,Math.min(100,item.averageScore||0))+'%"></div></div><div class="score">'+Number(item.averageScore||0).toFixed(1)+'</div><div><span class="pill '+(t||'neutral')+'">'+(item.status||'已同步')+'</span></div>';list.append(row)}}
 function renderAgeGroups(data){const chart=byId('ageGroupChart');chart.innerHTML='';const groups=data.ageGroupAverages||[];byId('ageGroupEmpty').style.display=groups.length?'none':'block';for(const item of groups){const score=Math.max(0,Math.min(100,Number(item.averageScore)||0));const t=tone(item);const col=document.createElement('div');col.className='age-col';col.innerHTML='<div class="age-score">'+score.toFixed(1)+'分</div><div class="age-bar '+t+'" title="'+(item.recordCount||0)+' 筆遊戲紀錄，平均 '+score.toFixed(1)+' 分" style="height:'+Math.max(6,score)+'%"></div><div class="trend-label">'+(item.label||item.ageGroup)+'</div><div class="age-count">'+(item.recordCount||0)+' 筆</div>';chart.append(col)}}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
@@ -616,6 +807,7 @@ function renderAIInsights(data){const list=byId('aiInsightList');list.innerHTML=
 function renderAll(data){state.data=data;renderStats(data);renderDomains();renderAgeGroups(data);renderTrend(data);renderTasks(data);renderGames(data);renderRecent(data);renderAIInsights(data)}
 async function refresh(){byId('loadError').style.display='none';try{const response=await fetch('/api/v1/admin/overview',{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);renderAll(await response.json())}catch(error){byId('loadError').style.display='block';setText('updated','連線失敗')}}
 byId('domainTabs').addEventListener('click',event=>{const button=event.target.closest('.tab');if(!button)return;state.filter=button.dataset.filter;for(const tab of byId('domainTabs').querySelectorAll('.tab'))tab.classList.toggle('active',tab===button);renderDomains()});
+byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]'))byId('playerResult').hidden=true});
 document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.action==='export'){byId('exportButton').click();return}if(button.dataset.view==='ai'){setView('ai');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
 function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=isAI;byId('aiPage').hidden=!isAI;setText('pageTitle',isAI?'AI 數據分析':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
 byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('exportButton').addEventListener('click',()=>{if(!state.data)return;const blob=new Blob([JSON.stringify(state.data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='ltc-dashboard-overview.json';link.click();URL.revokeObjectURL(url)});refresh();setInterval(refresh,30000);

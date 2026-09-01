@@ -18,6 +18,12 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "ageGroupChart") {
 		t.Fatal("dashboard HTML should render age group averages")
 	}
+	if !strings.Contains(dashboardHTML, "playerSearchForm") {
+		t.Fatal("dashboard HTML should render player lookup form")
+	}
+	if !strings.Contains(dashboardHTML, "/api/v1/admin/players/") {
+		t.Fatal("dashboard HTML should fetch the admin player lookup API")
+	}
 }
 
 func TestDashboardGameNextActionIsSpecific(t *testing.T) {
@@ -59,6 +65,27 @@ func TestDashboardAgeGroupLabel(t *testing.T) {
 		t.Run(tt.ageGroup, func(t *testing.T) {
 			if got := dashboardAgeGroupLabel(tt.ageGroup); got != tt.want {
 				t.Fatalf("dashboardAgeGroupLabel(%q) = %q, want %q", tt.ageGroup, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDashboardSexLabel(t *testing.T) {
+	tests := []struct {
+		sex  string
+		want string
+	}{
+		{sex: "M", want: "男"},
+		{sex: "F", want: "女"},
+		{sex: "X", want: "其他"},
+		{sex: "N", want: "未填"},
+		{sex: "", want: "未填"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.sex, func(t *testing.T) {
+			if got := dashboardSexLabel(tt.sex); got != tt.want {
+				t.Fatalf("dashboardSexLabel(%q) = %q, want %q", tt.sex, got, tt.want)
 			}
 		})
 	}
