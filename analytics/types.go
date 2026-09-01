@@ -132,6 +132,14 @@ type DomainAverage struct {
 	HasInvalid   bool    `json:"hasInvalid"`
 }
 
+type AgeGroupAverage struct {
+	AgeGroup     string  `json:"ageGroup"`
+	Label        string  `json:"label"`
+	AverageScore float64 `json:"averageScore"`
+	RecordCount  int     `json:"recordCount"`
+	Status       string  `json:"status"`
+}
+
 type DashboardTrendPoint struct {
 	Date     string `json:"date"`
 	Sessions int    `json:"sessions"`
@@ -176,6 +184,7 @@ type DashboardOverview struct {
 	CompletionRate    float64                  `json:"completionRate"`
 	GeneratedAtUTC    string                   `json:"generatedAtUtc"`
 	CognitiveAverages []DomainAverage          `json:"cognitiveAverages"`
+	AgeGroupAverages  []AgeGroupAverage        `json:"ageGroupAverages"`
 	WeeklyTrend       []DashboardTrendPoint    `json:"weeklyTrend"`
 	Tasks             []DashboardTask          `json:"tasks"`
 	Games             []DashboardGameStatus    `json:"games"`

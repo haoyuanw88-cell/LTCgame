@@ -15,6 +15,9 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "aiInsightList") {
 		t.Fatal("dashboard HTML should render AI insight cards")
 	}
+	if !strings.Contains(dashboardHTML, "ageGroupChart") {
+		t.Fatal("dashboard HTML should render age group averages")
+	}
 }
 
 func TestDashboardGameNextActionIsSpecific(t *testing.T) {
@@ -37,5 +40,26 @@ func TestDashboardGameNextActionIsSpecific(t *testing.T) {
 
 	if got := dashboardGameNextAction("PIP", false); got != "維持追蹤" {
 		t.Fatalf("dashboardGameNextAction(PIP, false) = %q, want 維持追蹤", got)
+	}
+}
+
+func TestDashboardAgeGroupLabel(t *testing.T) {
+	tests := []struct {
+		ageGroup string
+		want     string
+	}{
+		{ageGroup: "under65", want: "65 歲以下"},
+		{ageGroup: "65_74", want: "65-74 歲"},
+		{ageGroup: "75_84", want: "75-84 歲"},
+		{ageGroup: "85plus", want: "85 歲以上"},
+		{ageGroup: "unknown", want: "未填年齡"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.ageGroup, func(t *testing.T) {
+			if got := dashboardAgeGroupLabel(tt.ageGroup); got != tt.want {
+				t.Fatalf("dashboardAgeGroupLabel(%q) = %q, want %q", tt.ageGroup, got, tt.want)
+			}
+		})
 	}
 }
