@@ -24,12 +24,12 @@ func GetDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 // GetAdminPlayerSummary returns one player's admin-safe summary for the dashboard.
 // It does not expose auth identifiers, player names, or raw trial answers.
 //
-//encore:api public method=GET path=/api/v1/admin/players/:playerID
+//encore:api public method=GET path=/api/v1/admin/players/:id
 func GetAdminPlayerSummary(ctx context.Context, p *AdminPlayerLookupParams) (*AdminPlayerSummary, error) {
 	if p == nil {
 		return nil, invalidArgument("playerID is required")
 	}
-	playerID := strings.ToUpper(strings.TrimSpace(p.PlayerID))
+	playerID := strings.ToUpper(strings.TrimSpace(p.ID))
 	if !validPlayerID(playerID) {
 		return nil, invalidArgument("playerID must use the P000000 format")
 	}
