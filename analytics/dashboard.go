@@ -41,6 +41,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 		GeneratedAtUTC:    time.Now().UTC().Format(time.RFC3339),
 		CognitiveAverages: make([]DomainAverage, 0),
 		AgeGroupAverages:  make([]AgeGroupAverage, 0),
+		AgeGroupDomains:   make([]AgeGroupDomainAverages, 0),
 		WeeklyTrend:       make([]DashboardTrendPoint, 0),
 		Tasks:             make([]DashboardTask, 0),
 		Games:             make([]DashboardGameStatus, 0),
@@ -79,6 +80,10 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 		return nil, err
 	}
 	overview.AgeGroupAverages, err = loadAgeGroupAverages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	overview.AgeGroupDomains, err = loadAgeGroupDomainAverages(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -280,6 +285,74 @@ func loadAgeGroupAverages(ctx context.Context) ([]AgeGroupAverage, error) {
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func loadAgeGroupDomainAverages(ctx context.Context) ([]AgeGroupDomainAverages, error) {
+	rows, err := db.Query(ctx, `
+		WITH scored AS (
+			SELECT
+				CASE
+					WHEN p.birth_dt IS NULL THEN 'unknown'
+					WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 65 THEN 'under65'
+					WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 75 THEN '65_74'
+					WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 85 THEN '75_84'
+					ELSE '85plus'
+				END AS age_group,
+				CASE
+					WHEN p.birth_dt IS NULL THEN 5
+					WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 65 THEN 1
+					WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 75 THEN 2
+					WHEN EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt)) < 85 THEN 3
+					ELSE 4
+				END AS sort_order,
+				m.dmn_cd,
+				m.m_val,
+				m.valid_yn
+			FROM metric m
+			JOIN game_session s ON s.s_id = m.s_id
+			JOIN player p ON p.p_id = s.p_id
+			WHERE m.metric_cd = 'TPI'
+		)
+		SELECT
+			age_group,
+			dmn_cd,
+			ROUND(AVG(m_val)::numeric, 1)::float8,
+			COUNT(*)::int,
+			BOOL_OR(valid_yn = FALSE OR m_val < 60)
+		FROM scored
+		GROUP BY age_group, sort_order, dmn_cd
+		ORDER BY sort_order, dmn_cd
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	groups := make([]AgeGroupDomainAverages, 0)
+	groupIndex := make(map[string]int)
+	for rows.Next() {
+		var ageGroup, domain string
+		var item DomainAverage
+		if err = rows.Scan(&ageGroup, &domain, &item.AverageScore, &item.RecordCount, &item.HasInvalid); err != nil {
+			return nil, err
+		}
+		index, exists := groupIndex[ageGroup]
+		if !exists {
+			index = len(groups)
+			groupIndex[ageGroup] = index
+			groups = append(groups, AgeGroupDomainAverages{
+				AgeGroup:       ageGroup,
+				Label:          dashboardAgeGroupLabel(ageGroup),
+				DomainAverages: make([]DomainAverage, 0),
+			})
+		}
+		item.Domain = domain
+		item.Label = dashboardDomainLabel(domain)
+		item.Trend = "年齡分布"
+		item.Status = dashboardScoreStatus(item.AverageScore)
+		groups[index].DomainAverages = append(groups[index].DomainAverages, item)
+	}
+	return groups, rows.Err()
 }
 
 func loadWeeklyTrend(ctx context.Context) ([]DashboardTrendPoint, error) {
@@ -696,6 +769,7 @@ const dashboardHTML = `<!doctype html>
 <style>
 :root{--bg:#f4f6f8;--surface:#fff;--ink:#1d2935;--muted:#63717c;--line:#dce3e8;--primary:#24786f;--primary-dark:#195c55;--blue:#3b72a7;--amber:#b7791f;--red:#b04444;--sidebar:#1f3438;--shadow:0 14px 38px rgba(23,38,51,.08)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif}button,select,input{font:inherit}.shell{min-height:100vh;display:grid;grid-template-columns:248px minmax(0,1fr)}.sidebar{background:var(--sidebar);color:#eef7f5;padding:24px 18px;position:sticky;top:0;height:100vh}.brand{font-size:20px;font-weight:900;line-height:1.25;margin-bottom:24px}.brand span{display:block;color:#9fd2c9;font-size:12px;letter-spacing:.12em;margin-top:5px}.nav{display:grid;gap:6px}.nav button{width:100%;display:flex;align-items:center;gap:10px;color:#dbe9e7;background:transparent;border:0;border-radius:8px;padding:11px 12px;text-align:left;cursor:pointer}.nav button:hover,.nav button.active{background:#31555a;color:#fff}.mark{width:8px;height:8px;border-radius:50%;background:#79c7bb;flex:0 0 auto}.side-foot{position:absolute;left:18px;right:18px;bottom:20px;border-top:1px solid rgba(255,255,255,.14);padding-top:16px;color:#b6cfcb;font-size:13px;line-height:1.55}.main{padding:26px 30px 48px;min-width:0}.topbar{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-bottom:22px}.eyebrow{color:var(--primary);font-size:12px;font-weight:900;letter-spacing:.12em}h1{margin:5px 0 0;font-size:30px;letter-spacing:0}.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.control,.player-input{border:1px solid var(--line);background:#fff;border-radius:8px;padding:10px 12px;color:var(--ink);min-height:42px}.player-search{display:flex;align-items:center;gap:8px}.player-input{width:132px;text-transform:uppercase}.icon-btn,.primary-btn,.secondary-btn{border:0;border-radius:8px;min-height:42px;cursor:pointer;font-weight:800}.icon-btn{width:42px;background:#fff;border:1px solid var(--line);color:var(--ink)}.icon-btn:hover{background:#f7fafb;border-color:#b8c6ce}.primary-btn{background:var(--primary);color:#fff;padding:10px 15px}.primary-btn:hover{background:var(--primary-dark)}.secondary-btn{background:#fff;border:1px solid var(--line);color:var(--primary-dark);padding:10px 12px}.secondary-btn:hover{background:#f7fafb;border-color:#b8c6ce}.live{display:inline-flex;align-items:center;gap:9px;font-weight:800;color:var(--primary-dark)}.dot{width:10px;height:10px;border-radius:50%;background:#28a16d;box-shadow:0 0 0 5px rgba(40,161,109,.14)}.grid{display:grid;gap:16px}.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.card,.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow)}.stat{padding:18px;min-width:0;overflow:hidden}.label{color:var(--muted);font-size:13px;font-weight:800}.value{font-size:31px;font-weight:950;margin-top:9px}.delta{display:block;max-width:100%;font-size:13px;color:var(--primary);font-weight:800;line-height:1.35;margin-top:6px;white-space:normal;overflow-wrap:anywhere}.layout{grid-template-columns:minmax(0,1.55fr) minmax(330px,.9fr);align-items:start;margin-top:16px}.panel{padding:20px}.panel.is-focus{outline:3px solid rgba(36,120,111,.24);outline-offset:3px}.panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:16px}h2{font-size:19px;margin:0}.muted{color:var(--muted)}.player-result{margin-bottom:16px}.player-result[hidden]{display:none}.player-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.player-summary-item{border:1px solid var(--line);border-radius:8px;padding:11px;background:#fbfcfd}.player-summary-item strong{display:block;font-size:18px;margin-top:4px}.player-detail-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:14px}.compact-list{display:grid;gap:8px}.compact-row{display:grid;grid-template-columns:1fr auto;gap:10px;border-bottom:1px solid var(--line);padding:7px 0}.close-btn{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:20px;line-height:1}.tabs{display:flex;gap:8px;flex-wrap:wrap}.tab{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:800;cursor:pointer}.tab.active{background:var(--primary);border-color:var(--primary);color:#fff}.domain-list{display:grid;gap:10px}.age-section{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}.age-chart-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:10px}.age-chart-head h3{font-size:15px;margin:0}.age-chart{height:178px;display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));align-items:end;gap:12px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:10px 8px 0}.age-col{display:flex;min-width:0;height:100%;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px}.age-score{font-size:12px;font-weight:950;color:var(--ink)}.age-bar{width:100%;max-width:38px;min-height:6px;border-radius:6px 6px 0 0;background:linear-gradient(180deg,var(--blue),var(--primary));transition:height .35s}.age-bar.warn{background:var(--amber)}.age-bar.risk{background:var(--red)}.age-count{font-size:11px;color:var(--muted);white-space:nowrap}.domain-row{display:grid;grid-template-columns:minmax(155px,1fr) minmax(130px,1.2fr) 92px 92px;gap:12px;align-items:center;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd}.bar-track{height:10px;border-radius:999px;background:#e8edf1;overflow:hidden}.bar-fill{height:100%;border-radius:999px;background:var(--primary);width:0;transition:width .35s}.domain-row.warn .bar-fill{background:var(--amber)}.domain-row.risk .bar-fill{background:var(--red)}.score{font-weight:950;text-align:right}.pill{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;padding:5px 9px;font-size:12px;font-weight:900;background:#e9f4f1;color:var(--primary-dark);white-space:nowrap}.pill.warn{background:#fff5df;color:#8a5a13}.pill.risk{background:#fdebea;color:#9c3333}.pill.neutral{background:#edf1f6;color:#4d6275}.trend-wrap{height:232px;display:flex;align-items:flex-end;gap:10px;border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:16px 8px 0;margin-top:8px}.trend-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:7px;height:100%;min-width:0}.trend-bar{width:100%;max-width:34px;background:linear-gradient(180deg,var(--blue),var(--primary));border-radius:6px 6px 0 0}.trend-bar.zero{background:transparent}.trend-label{font-size:12px;color:var(--muted);white-space:nowrap}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--muted);font-size:12px;letter-spacing:.04em}tbody tr:hover{background:#f8fafb}.task-list{display:grid;gap:10px}.task{display:grid;grid-template-columns:1fr auto;gap:12px;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fbfcfd}.task strong{display:block;margin-bottom:5px}.task-meta{color:var(--muted);font-size:13px}.view{display:block}.view[hidden]{display:none}.ai-page{margin-top:16px}.ai-scope{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0}.ai-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.ai-card{padding:16px;display:grid;gap:10px}.ai-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.ai-card h3{margin:0;font-size:17px}.ai-card p{margin:0;color:var(--muted);line-height:1.7}.ai-source{font-size:12px;font-weight:900;color:var(--primary);letter-spacing:.04em}.empty,.error{display:none;text-align:center;color:var(--muted);padding:30px 10px;font-weight:800}.error{color:var(--red)}
+.domain-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.age-filter{min-width:150px}
 @media(max-width:1040px){.shell{grid-template-columns:1fr}.sidebar{position:relative;height:auto}.side-foot{position:static;margin-top:22px}.layout,.stats,.ai-list,.player-detail-grid,.player-summary-grid{grid-template-columns:1fr}.main{padding:22px 18px 38px}}@media(max-width:680px){.topbar,.panel-head{flex-direction:column;align-items:stretch}.actions,.player-search{width:100%}.control,.primary-btn,.player-input,.secondary-btn{width:100%}.domain-row{grid-template-columns:1fr}.score{text-align:left}.hide-sm{display:none}h1{font-size:25px}.value{font-size:28px}}
 </style>
 </head>
@@ -737,12 +811,8 @@ const dashboardHTML = `<!doctype html>
     <section class="grid layout">
       <div class="grid">
         <article class="panel">
-          <div class="panel-head"><div><h2>認知能力分布</h2><div class="muted">平均分數、樣本數與資料品質狀態</div></div><div class="tabs" id="domainTabs"><button class="tab active" data-filter="all" type="button">全部</button><button class="tab" data-filter="review" type="button">整體偏低</button><button class="tab" data-filter="good" type="button">表現良好</button></div></div>
+          <div class="panel-head"><div><h2>認知能力分布</h2><div class="muted" id="domainSubtitle">平均分數、樣本數與資料品質狀態</div></div><div class="domain-controls"><button class="tab active" id="allDomainsButton" type="button">全部</button><select class="control age-filter" id="ageGroupFilter" aria-label="看年齡分布"><option value="">看年齡分布</option></select></div></div>
           <div class="domain-list" id="domainList"></div><div class="empty" id="domainEmpty">目前沒有符合條件的認知資料</div>
-          <div class="age-section" aria-label="年齡分類平均圖">
-            <div class="age-chart-head"><div><h3>年齡分類平均</h3><div class="muted">依玩家年齡分組的平均分</div></div></div>
-            <div class="age-chart" id="ageGroupChart"></div><div class="empty" id="ageGroupEmpty">目前沒有年齡分類資料</div>
-          </div>
         </article>
         <article class="panel" id="gameManagement">
           <div class="panel-head"><div><h2>遊戲內容管理</h2><div class="muted">上線狀態、有效率與下一步調整</div></div></div>
@@ -787,15 +857,16 @@ const dashboardHTML = `<!doctype html>
   </main>
 </div>
 <script>
-const state={filter:'all',data:null};const formatter=new Intl.NumberFormat('zh-TW');function byId(id){return document.getElementById(id)}function setText(id,value){byId(id).textContent=value}
+const state={ageGroup:'all',data:null};const formatter=new Intl.NumberFormat('zh-TW');function byId(id){return document.getElementById(id)}function setText(id,value){byId(id).textContent=value}
 function esc(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))}
 function tone(item){if(item.averageScore<60)return 'risk';if(item.averageScore<75)return 'warn';return ''}
 function renderStats(data){setText('online',formatter.format(data.onlineUsers||0));setText('sessions',formatter.format(data.completedSessions||0));setText('todaySessions',formatter.format(data.todaySessions||0));setText('alerts',formatter.format(data.activeAlerts||0));const stamp=data.generatedAtUtc?new Date(data.generatedAtUtc):new Date();const updated='已更新 '+stamp.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'});setText('updated',updated);setText('aiUpdated',updated)}
 function showPlayerMessage(title,body,level){const panel=byId('playerResult');panel.hidden=false;const t=level==='risk'?'risk':level==='warn'?'warn':'neutral';panel.innerHTML='<div class="panel-head"><div><h2>'+esc(title)+'</h2><div class="muted">'+esc(body)+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><span class="pill '+t+'">'+(t==='risk'?'查詢失敗':t==='warn'?'請確認':'已同步')+'</span>'}
 function renderPlayerSummary(player){const domains=(player.domainAverages||[]).map(item=>'<div class="compact-row"><span>'+esc(item.label||item.domain)+'</span><strong>'+Number(item.averageScore||0).toFixed(1)+'分</strong></div>').join('')||'<div class="muted">尚無領域分數</div>';const recent=(player.recentSessions||[]).map(item=>'<div class="compact-row"><span>'+esc(item.playedAt)+' · '+esc(item.game)+'</span><strong>'+esc(item.score)+'分</strong></div>').join('')||'<div class="muted">尚無遊戲紀錄</div>';const score=Number(player.averageScore||0);const scoreTone=score<60?'risk':score<75?'warn':'neutral';const age=player.age?player.age+' 歲':'未填';byId('playerResult').hidden=false;byId('playerResult').innerHTML='<div class="panel-head"><div><h2>玩家資料查詢</h2><div class="muted">'+esc(player.playerId)+' · '+esc(player.ageGroup||'未填年齡')+' · 最近遊玩 '+esc(player.lastPlayedAt||'尚無紀錄')+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><div class="player-summary-grid"><div class="player-summary-item"><div class="label">平均分</div><strong>'+score.toFixed(1)+'</strong><span class="pill '+scoreTone+'">'+esc(score<60?'高風險':score<75?'整體偏低':'表現良好')+'</span></div><div class="player-summary-item"><div class="label">完成遊戲</div><strong>'+formatter.format(player.sessionCount||0)+'</strong><div class="muted">警示 '+formatter.format(player.alertCount||0)+' 筆</div></div><div class="player-summary-item"><div class="label">基本資料</div><strong>'+esc(age)+'</strong><div class="muted">'+esc(player.sex||'未填')+' · 教育 '+formatter.format(player.educationYears||0)+' 年</div></div><div class="player-summary-item"><div class="label">錢包餘額</div><strong>'+formatter.format(player.walletBalance||0)+'</strong><div class="muted">建立 '+esc(player.createdAt||'-')+'</div></div></div><div class="player-detail-grid"><div><h3>認知領域平均</h3><div class="compact-list">'+domains+'</div></div><div><h3>最近遊戲紀錄</h3><div class="compact-list">'+recent+'</div></div></div>'}
 async function searchPlayer(event){event.preventDefault();const input=byId('playerIdInput');const button=byId('playerSearchButton');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}button.disabled=true;button.textContent='查詢中';try{const response=await fetch('/api/v1/admin/player?playerId='+encodeURIComponent(playerID),{cache:'no-store'});if(response.status===404){showPlayerMessage('找不到玩家',playerID+' 不在目前 staging 資料中。','warn');return}if(!response.ok)throw new Error('HTTP '+response.status);renderPlayerSummary(await response.json())}catch(error){showPlayerMessage('暫時無法查詢玩家','請稍後再試，或重新整理 dashboard。','risk')}finally{button.disabled=false;button.textContent='查詢玩家'}}
-function renderDomains(){const list=byId('domainList');list.innerHTML='';const rows=(state.data?.cognitiveAverages||[]).filter(item=>{const t=tone(item);if(state.filter==='review')return t;if(state.filter==='good')return !t;return true});byId('domainEmpty').style.display=rows.length?'none':'block';for(const item of rows){const t=tone(item);const row=document.createElement('div');row.className='domain-row '+t;row.innerHTML='<div><strong>'+(item.label||item.domain)+'</strong><div class="muted">'+(item.recordCount||0)+' 筆遊戲紀錄</div></div><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(0,Math.min(100,item.averageScore||0))+'%"></div></div><div class="score">'+Number(item.averageScore||0).toFixed(1)+'</div><div><span class="pill '+(t||'neutral')+'">'+(item.status||'已同步')+'</span></div>';list.append(row)}}
-function renderAgeGroups(data){const chart=byId('ageGroupChart');chart.innerHTML='';const groups=data.ageGroupAverages||[];byId('ageGroupEmpty').style.display=groups.length?'none':'block';for(const item of groups){const score=Math.max(0,Math.min(100,Number(item.averageScore)||0));const t=tone(item);const col=document.createElement('div');col.className='age-col';col.innerHTML='<div class="age-score">'+score.toFixed(1)+'分</div><div class="age-bar '+t+'" title="'+(item.recordCount||0)+' 筆遊戲紀錄，平均 '+score.toFixed(1)+' 分" style="height:'+Math.max(6,score)+'%"></div><div class="trend-label">'+(item.label||item.ageGroup)+'</div><div class="age-count">'+(item.recordCount||0)+' 筆</div>';chart.append(col)}}
+function renderAgeGroupOptions(data){const select=byId('ageGroupFilter');const selected=state.ageGroup;select.innerHTML='<option value="">看年齡分布</option>';for(const group of data.ageGroupDomains||[]){const option=document.createElement('option');option.value=group.ageGroup;option.textContent=group.label;select.append(option)}if(selected!=='all'&&[...select.options].some(option=>option.value===selected)){select.value=selected}else{state.ageGroup='all';select.value=''}}
+function currentDomainRows(){if(state.ageGroup==='all')return state.data?.cognitiveAverages||[];const group=(state.data?.ageGroupDomains||[]).find(item=>item.ageGroup===state.ageGroup);return group?.domainAverages||[]}
+function renderDomains(){const list=byId('domainList');list.innerHTML='';const rows=currentDomainRows();const group=(state.data?.ageGroupDomains||[]).find(item=>item.ageGroup===state.ageGroup);byId('allDomainsButton').classList.toggle('active',state.ageGroup==='all');byId('ageGroupFilter').value=state.ageGroup==='all'?'':state.ageGroup;setText('domainSubtitle',state.ageGroup==='all'?'平均分數、樣本數與資料品質狀態':(group?.label||'年齡區段')+'的各項認知分數');byId('domainEmpty').style.display=rows.length?'none':'block';for(const item of rows){const t=tone(item);const row=document.createElement('div');row.className='domain-row '+t;row.innerHTML='<div><strong>'+(item.label||item.domain)+'</strong><div class="muted">'+(item.recordCount||0)+' 筆遊戲紀錄</div></div><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(0,Math.min(100,item.averageScore||0))+'%"></div></div><div class="score">'+Number(item.averageScore||0).toFixed(1)+'</div><div><span class="pill '+(t||'neutral')+'">'+(item.status||'已同步')+'</span></div>';list.append(row)}}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
 function renderTasks(data){const list=byId('taskList');list.innerHTML='';for(const task of data.tasks||[]){const t=task.priority==='高'?'risk':task.priority==='中'?'warn':'neutral';const item=document.createElement('div');item.className='task';item.innerHTML='<div><strong>'+task.title+'</strong><div class="task-meta">'+task.id+' · '+task.owner+' · '+task.due+'</div></div><div><span class="pill '+t+'">'+task.status+'</span></div>';list.append(item)}}
 function renderGames(data){byId('gamesBody').innerHTML=(data.games||[]).map(game=>'<tr><td><strong>'+game.name+'</strong><div class="muted">'+game.sessions+' 次完成</div></td><td>'+game.domain+'</td><td>'+game.completionRate+'%</td><td><span class="pill '+(game.status==='需調整'?'risk':game.status==='待優化'?'warn':'')+'">'+game.status+'</span></td><td>'+game.nextAction+'</td></tr>').join('')}
@@ -804,9 +875,9 @@ function insightTone(level){if(level==='risk')return 'risk';if(level==='warn')re
 function domainAdvice(item){if((item.averageScore||0)<60)return (item.label||item.domain)+'整體分數偏低，建議檢查反應速度與錯誤次數。';if((item.averageScore||0)<75)return (item.label||item.domain)+'整體略低，建議持續比較後續資料。';return (item.label||item.domain)+'表現穩定，維持目前訓練。'}
 function buildAIInsights(data){const insights=[];const domains=[...(data.cognitiveAverages||[])].sort((a,b)=>(a.averageScore||0)-(b.averageScore||0));if(domains.length){const lowest=domains[0];insights.push({source:'認知能力分布',title:lowest.label||lowest.domain,body:domainAdvice(lowest),level:(lowest.averageScore||0)<60?'risk':(lowest.averageScore||0)<75?'warn':'normal'})}const game=(data.games||[]).find(item=>item.status==='需調整'||item.completionRate<70)||(data.games||[]).find(item=>item.status==='待優化'||item.completionRate<80);if(game){insights.push({source:'遊戲內容管理',title:game.name,body:game.nextAction||'降低難度，檢查提示、時間與有效資料判定。',level:game.status==='需調整'||game.completionRate<70?'risk':'warn'})}else{insights.push({source:'遊戲內容管理',title:'遊戲狀態',body:'遊戲內容目前穩定，維持追蹤即可。',level:'normal'})}const trend=data.weeklyTrend||[];if(trend.length>=2){const previous=trend[trend.length-2];const latest=trend[trend.length-1];const diff=(latest.score||0)-(previous.score||0);insights.push({source:'最近 7 個有紀錄日期',title:'分數趨勢',body:diff<0?'最近分數有下降，建議持續追蹤。':'最近分數穩定，維持目前訓練。',level:diff<0?'warn':'normal'})}const tasks=data.tasks||[];const urgent=tasks.filter(task=>task.priority==='高'||task.status==='需複核').length;insights.push({source:'待處理事項',title:'追蹤任務',body:tasks.length?('目前有 '+tasks.length+' 件待處理，優先複核低分資料。'):'目前沒有待處理事項。',level:urgent?'risk':tasks.length?'warn':'normal'});return insights}
 function renderAIInsights(data){const list=byId('aiInsightList');list.innerHTML='';const insights=buildAIInsights(data);byId('aiEmpty').style.display=insights.length?'none':'block';for(const insight of insights){const t=insightTone(insight.level);const item=document.createElement('article');item.className='card ai-card';item.innerHTML='<div class="ai-card-head"><div class="ai-source">'+insight.source+'</div><span class="pill '+t+'">'+(t==='risk'?'整體偏低':t==='warn'?'整體略低':'穩定')+'</span></div><h3>'+insight.title+'</h3><p>'+insight.body+'</p>';list.append(item)}}
-function renderAll(data){state.data=data;renderStats(data);renderDomains();renderAgeGroups(data);renderTrend(data);renderTasks(data);renderGames(data);renderRecent(data);renderAIInsights(data)}
+function renderAll(data){state.data=data;renderStats(data);renderAgeGroupOptions(data);renderDomains();renderTrend(data);renderTasks(data);renderGames(data);renderRecent(data);renderAIInsights(data)}
 async function refresh(){byId('loadError').style.display='none';try{const response=await fetch('/api/v1/admin/overview',{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);renderAll(await response.json())}catch(error){byId('loadError').style.display='block';setText('updated','連線失敗')}}
-byId('domainTabs').addEventListener('click',event=>{const button=event.target.closest('.tab');if(!button)return;state.filter=button.dataset.filter;for(const tab of byId('domainTabs').querySelectorAll('.tab'))tab.classList.toggle('active',tab===button);renderDomains()});
+byId('allDomainsButton').addEventListener('click',()=>{state.ageGroup='all';renderDomains()});byId('ageGroupFilter').addEventListener('change',event=>{state.ageGroup=event.target.value||'all';renderDomains()});
 byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]'))byId('playerResult').hidden=true});
 document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.action==='export'){byId('exportButton').click();return}if(button.dataset.view==='ai'){setView('ai');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
 function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=isAI;byId('aiPage').hidden=!isAI;setText('pageTitle',isAI?'AI 數據分析':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}

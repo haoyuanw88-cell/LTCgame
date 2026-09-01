@@ -15,8 +15,11 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "aiInsightList") {
 		t.Fatal("dashboard HTML should render AI insight cards")
 	}
-	if !strings.Contains(dashboardHTML, "ageGroupChart") {
-		t.Fatal("dashboard HTML should render age group averages")
+	if !strings.Contains(dashboardHTML, "ageGroupFilter") {
+		t.Fatal("dashboard HTML should render the age group selector")
+	}
+	if strings.Contains(dashboardHTML, "id=\"ageGroupChart\"") {
+		t.Fatal("dashboard HTML should not render the standalone age group chart")
 	}
 	if !strings.Contains(dashboardHTML, "playerSearchForm") {
 		t.Fatal("dashboard HTML should render player lookup form")

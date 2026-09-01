@@ -140,6 +140,12 @@ type AgeGroupAverage struct {
 	Status       string  `json:"status"`
 }
 
+type AgeGroupDomainAverages struct {
+	AgeGroup       string          `json:"ageGroup"`
+	Label          string          `json:"label"`
+	DomainAverages []DomainAverage `json:"domainAverages"`
+}
+
 type AdminPlayerLookupParams struct {
 	PlayerID string `query:"playerId"`
 }
@@ -206,6 +212,7 @@ type DashboardOverview struct {
 	GeneratedAtUTC    string                   `json:"generatedAtUtc"`
 	CognitiveAverages []DomainAverage          `json:"cognitiveAverages"`
 	AgeGroupAverages  []AgeGroupAverage        `json:"ageGroupAverages"`
+	AgeGroupDomains   []AgeGroupDomainAverages `json:"ageGroupDomains"`
 	WeeklyTrend       []DashboardTrendPoint    `json:"weeklyTrend"`
 	Tasks             []DashboardTask          `json:"tasks"`
 	Games             []DashboardGameStatus    `json:"games"`
