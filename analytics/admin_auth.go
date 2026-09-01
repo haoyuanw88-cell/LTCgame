@@ -1,17 +1,20 @@
 package analytics
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
 	"strings"
 	"time"
 
+	"encore.dev/storage/sqldb"
 	"google.golang.org/api/idtoken"
 )
 
@@ -109,7 +112,12 @@ func AdminGoogleLogin(w http.ResponseWriter, req *http.Request) {
 	email, _ := payload.Claims["email"].(string)
 	email = normalizeAdminEmail(email)
 	verified, _ := payload.Claims["email_verified"].(bool)
-	if !verified || !isAllowedAdminEmail(email) {
+	allowed, err := isAllowedAdminSignIn(req.Context(), email)
+	if err != nil {
+		writeAdminJSONError(w, http.StatusInternalServerError, "無法確認後台權限")
+		return
+	}
+	if !verified || !allowed {
 		writeAdminJSONError(w, http.StatusForbidden, "此 Google 帳號沒有後台權限")
 		return
 	}
@@ -171,7 +179,8 @@ func issueAdminSession(session adminSession) (string, error) {
 	if len(secrets.AdminSessionKey) < 32 {
 		return "", fmt.Errorf("admin session key is not configured securely")
 	}
-	if !isAllowedAdminEmail(session.Email) || session.Subject == "" || session.ExpiresAt <= time.Now().Unix() {
+	session.Email = normalizeAdminEmail(session.Email)
+	if _, err := normalizeAdminGoogleEmail(session.Email); err != nil || session.Subject == "" || session.ExpiresAt <= time.Now().Unix() {
 		return "", fmt.Errorf("invalid admin session")
 	}
 	payload, err := json.Marshal(session)
@@ -207,7 +216,7 @@ func verifyAdminSession(token string, now time.Time) (*adminSession, error) {
 		return nil, err
 	}
 	session.Email = normalizeAdminEmail(session.Email)
-	if session.Subject == "" || !isAllowedAdminEmail(session.Email) || now.Unix() >= session.ExpiresAt {
+	if _, err = normalizeAdminGoogleEmail(session.Email); err != nil || session.Subject == "" || now.Unix() >= session.ExpiresAt {
 		return nil, fmt.Errorf("expired or unauthorized admin session")
 	}
 	return &session, nil
@@ -226,6 +235,26 @@ func normalizeAdminEmail(email string) string {
 func isAllowedAdminEmail(email string) bool {
 	_, ok := allowedAdminEmails[normalizeAdminEmail(email)]
 	return ok
+}
+
+func isAllowedAdminSignIn(ctx context.Context, email string) (bool, error) {
+	email = normalizeAdminEmail(email)
+	if isAllowedAdminEmail(email) {
+		return true, nil
+	}
+	var allowed bool
+	err := db.QueryRow(ctx, `
+		SELECT is_active
+		FROM admin_user
+		WHERE email_norm = $1
+	`, email).Scan(&allowed)
+	if errors.Is(err, sqldb.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return allowed, nil
 }
 
 func randomURLToken(byteLength int) (string, error) {

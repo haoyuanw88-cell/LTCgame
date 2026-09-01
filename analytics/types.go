@@ -172,6 +172,46 @@ type AdminPlayerSummary struct {
 	RecentSessions []DashboardRecentSession `json:"recentSessions"`
 }
 
+type CreateAdminUserRequest struct {
+	GoogleEmail string `json:"googleEmail"`
+	DisplayName string `json:"displayName"`
+	Role        string `json:"role"`
+	Cookie      string `header:"Cookie"`
+}
+
+type CreateAdminUserResponse struct {
+	Created bool      `json:"created"`
+	User    AdminUser `json:"user"`
+}
+
+type AdminUser struct {
+	ID          int64  `json:"id"`
+	GoogleEmail string `json:"googleEmail"`
+	DisplayName string `json:"displayName"`
+	Role        string `json:"role"`
+	RoleLabel   string `json:"roleLabel"`
+	Active      bool   `json:"active"`
+	Status      string `json:"status"`
+	CreatedAt   string `json:"createdAt"`
+	UpdatedAt   string `json:"updatedAt"`
+}
+
+type AdminAuditLog struct {
+	ID          int64  `json:"id"`
+	Action      string `json:"action"`
+	ActionLabel string `json:"actionLabel"`
+	ActorEmail  string `json:"actorEmail"`
+	TargetEmail string `json:"targetEmail"`
+	Detail      string `json:"detail"`
+	CreatedAt   string `json:"createdAt"`
+}
+
+type AdminAccessResponse struct {
+	GeneratedAtUTC string          `json:"generatedAtUtc"`
+	AdminUsers     []AdminUser     `json:"adminUsers"`
+	AuditLogs      []AdminAuditLog `json:"auditLogs"`
+}
+
 type DashboardTrendPoint struct {
 	Date     string `json:"date"`
 	Sessions int    `json:"sessions"`

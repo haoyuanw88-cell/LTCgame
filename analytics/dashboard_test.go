@@ -36,6 +36,15 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "/api/v1/admin/player?playerId=") {
 		t.Fatal("dashboard HTML should fetch the admin player lookup API")
 	}
+	if !strings.Contains(dashboardHTML, "data-section=\"adminAccess\"") {
+		t.Fatal("dashboard HTML should wire permissions and audit navigation")
+	}
+	if !strings.Contains(dashboardHTML, "/api/v1/admin/users") {
+		t.Fatal("dashboard HTML should post new admin Google users")
+	}
+	if !strings.Contains(dashboardHTML, "/api/v1/admin/access") {
+		t.Fatal("dashboard HTML should fetch admin access data")
+	}
 }
 
 func TestDashboardGameNextActionIsSpecific(t *testing.T) {
