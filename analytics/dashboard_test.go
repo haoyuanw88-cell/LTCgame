@@ -54,6 +54,15 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if !strings.Contains(dashboardHTML, "/api/v1/admin/player?playerId=") {
 		t.Fatal("dashboard HTML should fetch the admin player lookup API")
 	}
+	if !strings.Contains(dashboardHTML, "/api/v1/admin/player-ids") {
+		t.Fatal("dashboard HTML should fetch the admin player IDs API")
+	}
+	if !strings.Contains(dashboardHTML, "playerPickerGrid") {
+		t.Fatal("dashboard HTML should render the player ID picker")
+	}
+	if !strings.Contains(dashboardHTML, "const playerIDsPerPage=12") {
+		t.Fatal("player ID picker should show twelve player IDs per page")
+	}
 	if !strings.Contains(dashboardHTML, "data-section=\"adminAccess\"") {
 		t.Fatal("dashboard HTML should wire permissions and audit navigation")
 	}

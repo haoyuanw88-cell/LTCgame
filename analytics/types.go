@@ -155,6 +155,11 @@ type AdminPlayerLookupParams struct {
 	Cookie   string `header:"Cookie"`
 }
 
+type AdminPlayerIDsResponse struct {
+	GeneratedAtUTC string   `json:"generatedAtUtc"`
+	PlayerIDs      []string `json:"playerIds"`
+}
+
 type AdminPlayerSummary struct {
 	PlayerID       string                   `json:"playerId"`
 	Age            int                      `json:"age"`
