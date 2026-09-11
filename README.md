@@ -107,6 +107,21 @@ Run tests:
 encore test ./...
 ```
 
+## Admin Institution Management
+
+The admin dashboard includes institution creation/editing, player and staff
+membership, and a shared institution filter. Institution fields are code, name,
+address, contact person, notes, and active status; phone numbers are not collected.
+Player and staff counts are calculated from current memberships. Existing records
+start unassigned, and each player or staff account belongs to at most one institution.
+Create staff accounts under the existing access-management panel before assigning them.
+
+The dashboard overview and player lookup endpoints accept `institutionId` (a numeric
+institution ID, `unassigned`, or omitted for all institutions). Filtering happens
+before aggregation and row limits. This is an administrative reporting filter;
+the existing admin login/access rules still apply. Inactive institutions retain their
+members and history but cannot receive new assignments. Changes are audited.
+
 ## Deployment
 
 Deploy to Encore Cloud with:

@@ -24,6 +24,10 @@ func GetDashboardOverview(ctx context.Context, p *DashboardAuthParams) (*Dashboa
 	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
 		return nil, unauthenticated("admin login required")
 	}
+	ctx, scopeErr := withInstitutionScope(ctx, p.InstitutionID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	return loadDashboardOverview(ctx)
 }
 
@@ -42,6 +46,10 @@ func GetAdminPlayerSummary(ctx context.Context, p *AdminPlayerLookupParams) (*Ad
 	if !validPlayerID(playerID) {
 		return nil, invalidArgument("playerID must use the P000000 format")
 	}
+	ctx, scopeErr := withInstitutionScope(ctx, p.InstitutionID)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	return loadAdminPlayerSummary(ctx, playerID)
 }
 
@@ -54,6 +62,10 @@ func ListAdminPlayerIDs(ctx context.Context, p *DashboardAuthParams) (*AdminPlay
 	}
 	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
 		return nil, unauthenticated("admin login required")
+	}
+	ctx, scopeErr := withInstitutionScope(ctx, p.InstitutionID)
+	if scopeErr != nil {
+		return nil, scopeErr
 	}
 	playerIDs, err := loadAdminPlayerIDs(ctx)
 	if err != nil {
@@ -76,7 +88,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 		Games:             make([]DashboardGameStatus, 0),
 		RecentSessions:    make([]DashboardRecentSession, 0),
 	}
-	if err := db.QueryRow(ctx, `
+	if err := dashboardQueryRow(ctx, `
 		SELECT
 			COUNT(*) FILTER (WHERE last_seen_ts >= NOW() - INTERVAL '5 minutes'),
 			COUNT(*)
@@ -84,7 +96,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 	`).Scan(&overview.OnlineUsers, &overview.TotalPlayers); err != nil {
 		return nil, err
 	}
-	if err := db.QueryRow(ctx, `
+	if err := dashboardQueryRow(ctx, `
 		SELECT
 			COUNT(*),
 			COUNT(*) FILTER (WHERE done_dt = CURRENT_DATE)
@@ -92,7 +104,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 	`).Scan(&overview.CompletedSessions, &overview.TodaySessions); err != nil {
 		return nil, err
 	}
-	if err := db.QueryRow(ctx, `
+	if err := dashboardQueryRow(ctx, `
 		SELECT
 			COUNT(*) FILTER (WHERE valid_yn = FALSE OR m_val < 60),
 			COALESCE(ROUND(AVG(m_val))::int, 0),
@@ -136,7 +148,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 }
 
 func loadAdminPlayerIDs(ctx context.Context) ([]string, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT TRIM(p_id)
 		FROM player
 		ORDER BY p_id ASC
@@ -163,7 +175,7 @@ func loadAdminPlayerIDs(ctx context.Context) ([]string, error) {
 func loadAdminPlayerSummary(ctx context.Context, playerID string) (*AdminPlayerSummary, error) {
 	var response AdminPlayerSummary
 	var ageGroupCode, sexCode string
-	if err := db.QueryRow(ctx, `
+	if err := dashboardQueryRow(ctx, `
 		SELECT
 			TRIM(p.p_id),
 			COALESCE(EXTRACT(YEAR FROM AGE(CURRENT_DATE, p.birth_dt))::int, 0),
@@ -229,7 +241,7 @@ func loadAdminPlayerSummary(ctx context.Context, playerID string) (*AdminPlayerS
 }
 
 func loadDomainAverages(ctx context.Context) ([]DomainAverage, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT
 			m.dmn_cd,
 			ROUND(AVG(m.m_val)::numeric, 1)::float8,
@@ -260,7 +272,7 @@ func loadDomainAverages(ctx context.Context) ([]DomainAverage, error) {
 }
 
 func loadPlayerDomainAverages(ctx context.Context, playerID string) ([]DomainAverage, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT
 			m.dmn_cd,
 			ROUND(AVG(m.m_val)::numeric, 1)::float8,
@@ -293,7 +305,7 @@ func loadPlayerDomainAverages(ctx context.Context, playerID string) ([]DomainAve
 }
 
 func loadAgeGroupAverages(ctx context.Context) ([]AgeGroupAverage, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		WITH scored AS (
 			SELECT
 				CASE
@@ -345,7 +357,7 @@ func loadAgeGroupAverages(ctx context.Context) ([]AgeGroupAverage, error) {
 }
 
 func loadAgeGroupDomainAverages(ctx context.Context) ([]AgeGroupDomainAverages, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		WITH scored AS (
 			SELECT
 				CASE
@@ -415,7 +427,7 @@ func loadAgeGroupDomainAverages(ctx context.Context) ([]AgeGroupDomainAverages, 
 }
 
 func loadWeeklyTrend(ctx context.Context) ([]DashboardTrendPoint, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT
 			TO_CHAR(done_dt, 'MM/DD') AS label,
 			session_count,
@@ -452,7 +464,7 @@ func loadWeeklyTrend(ctx context.Context) ([]DashboardTrendPoint, error) {
 }
 
 func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT s.s_id, s.game_cd, m.dmn_cd, m.m_val, m.valid_yn
 		FROM metric m
 		JOIN game_session s ON s.s_id = m.s_id
@@ -509,7 +521,7 @@ func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
 }
 
 func loadGameStatuses(ctx context.Context) ([]DashboardGameStatus, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT
 			s.game_cd,
 			COUNT(DISTINCT s.s_id)::int AS sessions,
@@ -588,7 +600,7 @@ func dashboardGameNextAction(gameName string, needsAdjustment bool) string {
 }
 
 func loadRecentSessions(ctx context.Context) ([]DashboardRecentSession, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT
 			s.p_id,
 			s.game_cd,
@@ -635,7 +647,7 @@ func loadRecentSessions(ctx context.Context) ([]DashboardRecentSession, error) {
 }
 
 func loadPlayerRecentSessions(ctx context.Context, playerID string) ([]DashboardRecentSession, error) {
-	rows, err := db.Query(ctx, `
+	rows, err := dashboardQuery(ctx, `
 		SELECT
 			s.p_id,
 			s.game_cd,
@@ -849,6 +861,7 @@ const dashboardHTML = `<!doctype html>
     <div class="brand">LTC 認知遊戲<span>ADMIN OPERATIONS</span></div>
     <nav class="nav" aria-label="後台模組">
       <button class="active" type="button" data-section="dashboardStats"><span class="mark"></span>營運儀表板</button>
+      <button type="button" data-view="institutions"><span class="mark"></span>機構管理</button>
       <button type="button" data-section="gameManagement"><span class="mark"></span>遊戲內容管理</button>
       <button type="button" data-section="cognitiveTrends"><span class="mark"></span>認知趨勢分析</button>
       <button type="button" data-view="ai"><span class="mark"></span>AI 數據分析</button>
@@ -861,6 +874,7 @@ const dashboardHTML = `<!doctype html>
     <header class="topbar">
       <div><div class="eyebrow" id="pageEyebrow">LONG-TERM CARE GAME ANALYTICS</div><h1 id="pageTitle">後台管理系統</h1></div>
       <div class="actions">
+        <select class="control" id="institutionFilter" aria-label="機構篩選"><option value="">全部機構</option><option value="unassigned">未分配</option></select>
         <form class="player-search" id="playerSearchForm" autocomplete="off">
           <input class="player-input" id="playerIdInput" name="playerID" placeholder="玩家 ID" aria-label="玩家 ID">
           <button class="secondary-btn" id="playerSearchButton" type="submit">查詢玩家</button>
@@ -926,6 +940,7 @@ const dashboardHTML = `<!doctype html>
       </aside>
     </section>
     </div>
+    ` + institutionHTML + `
     <section class="view ai-page" id="aiPage" hidden>
       <article class="panel">
         <div class="panel-head">
@@ -956,15 +971,15 @@ function renderStats(data){setText('online',formatter.format(data.onlineUsers||0
 function showPlayerMessage(title,body,level){const panel=byId('playerResult');panel.hidden=false;const t=level==='risk'?'risk':level==='warn'?'warn':'neutral';panel.innerHTML='<div class="panel-head"><div><h2>'+esc(title)+'</h2><div class="muted">'+esc(body)+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><span class="pill '+t+'">'+(t==='risk'?'查詢失敗':t==='warn'?'請確認':'已同步')+'</span>'}
 function renderPlayerSummary(player){const domains=(player.domainAverages||[]).map(item=>'<div class="compact-row"><span>'+esc(item.label||item.domain)+'</span><strong>'+Number(item.averageScore||0).toFixed(1)+'分</strong></div>').join('')||'<div class="muted">尚無領域分數</div>';const recent=(player.recentSessions||[]).map(item=>'<div class="compact-row"><span>'+esc(item.playedAt)+' · '+esc(item.game)+'</span><strong>'+esc(item.score)+'分</strong></div>').join('')||'<div class="muted">尚無遊戲紀錄</div>';const score=Number(player.averageScore||0);const scoreTone=score<60?'risk':score<75?'warn':'neutral';const age=player.age?player.age+' 歲':'未填';byId('playerResult').hidden=false;byId('playerResult').innerHTML='<div class="panel-head"><div><h2>玩家資料查詢</h2><div class="muted">'+esc(player.playerId)+' · '+esc(player.ageGroup||'未填年齡')+' · 最近遊玩 '+esc(player.lastPlayedAt||'尚無紀錄')+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><div class="player-summary-grid"><div class="player-summary-item"><div class="label">平均分</div><strong>'+score.toFixed(1)+'</strong><span class="pill '+scoreTone+'">'+esc(score<60?'高風險':score<75?'整體偏低':'表現良好')+'</span></div><div class="player-summary-item"><div class="label">完成遊戲</div><strong>'+formatter.format(player.sessionCount||0)+'</strong><div class="muted">警示 '+formatter.format(player.alertCount||0)+' 筆</div></div><div class="player-summary-item"><div class="label">基本資料</div><strong>'+esc(age)+'</strong><div class="muted">'+esc(player.sex||'未填')+' · 教育 '+formatter.format(player.educationYears||0)+' 年</div></div><div class="player-summary-item"><div class="label">錢包餘額</div><strong>'+formatter.format(player.walletBalance||0)+'</strong><div class="muted">建立 '+esc(player.createdAt||'-')+'</div></div></div><div class="player-detail-grid"><div><h3>認知領域平均</h3><div class="compact-list">'+domains+'</div></div><div><h3>最近遊戲紀錄</h3><div class="compact-list">'+recent+'</div></div></div>'}
 function renderPlayerPicker(){const grid=byId('playerPickerGrid');const empty=byId('playerPickerEmpty');const count=state.playerIDs.length;const totalPages=count?Math.ceil(count/playerIDsPerPage):0;state.playerPage=Math.min(Math.max(0,state.playerPage),Math.max(0,totalPages-1));grid.innerHTML='';const pageIDs=state.playerIDs.slice(state.playerPage*playerIDsPerPage,state.playerPage*playerIDsPerPage+playerIDsPerPage);for(let index=0;index<playerIDsPerPage;index++){const playerID=pageIDs[index];if(playerID){const button=document.createElement('button');button.className='player-id-option';button.type='button';button.dataset.playerId=playerID;button.textContent=playerID;grid.append(button)}else{const slot=document.createElement('div');slot.className='player-id-placeholder';grid.append(slot)}}empty.style.display=count?'none':'block';empty.textContent=state.playerIDsLoading?'載入中':state.playerIDsError||'目前沒有玩家 ID';setText('playerPageLabel',count?(state.playerPage+1)+' / '+totalPages:'0 / 0');byId('playerPrevButton').disabled=state.playerPage<=0;byId('playerNextButton').disabled=!count||state.playerPage>=totalPages-1}
-async function loadPlayerIDs(){if(state.playerIDsLoaded||state.playerIDsLoading)return;state.playerIDsLoading=true;state.playerIDsError='';renderPlayerPicker();try{const response=await fetch('/api/v1/admin/player-ids',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error('HTTP '+response.status);const body=await response.json();state.playerIDs=(body.playerIds||[]).filter(id=>/^P\d{6}$/.test(String(id)));state.playerIDsLoaded=true;state.playerPage=0}catch(error){state.playerIDs=[];state.playerIDsError='暫時無法取得玩家 ID'}finally{state.playerIDsLoading=false;renderPlayerPicker()}}
+async function loadPlayerIDs(){if(state.playerIDsLoaded||state.playerIDsLoading)return;state.playerIDsLoading=true;const version=scopeVersion;state.playerIDsError='';renderPlayerPicker();try{const response=await fetch(scopedURL('/api/v1/admin/player-ids'),{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error('HTTP '+response.status);const body=await response.json();if(version!==scopeVersion)return;state.playerIDs=(body.playerIds||[]).filter(id=>/^P\d{6}$/.test(String(id)));state.playerIDsLoaded=true;state.playerPage=0}catch(error){if(version!==scopeVersion)return;state.playerIDs=[];state.playerIDsError='暫時無法取得玩家 ID'}finally{if(version===scopeVersion){state.playerIDsLoading=false;renderPlayerPicker()}}}
 async function openPlayerPicker(){byId('playerPicker').hidden=false;renderPlayerPicker();await loadPlayerIDs()}
 function closePlayerPicker(){byId('playerPicker').hidden=true}
-async function searchPlayer(event){event.preventDefault();closePlayerPicker();const input=byId('playerIdInput');const button=byId('playerSearchButton');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}button.disabled=true;button.textContent='查詢中';try{const response=await fetch('/api/v1/admin/player?playerId='+encodeURIComponent(playerID),{cache:'no-store'});if(response.status===404){showPlayerMessage('找不到玩家',playerID+' 不在目前 staging 資料中。','warn');return}if(!response.ok)throw new Error('HTTP '+response.status);renderPlayerSummary(await response.json())}catch(error){showPlayerMessage('暫時無法查詢玩家','請稍後再試，或重新整理 dashboard。','risk')}finally{button.disabled=false;button.textContent='查詢玩家'}}
+async function searchPlayer(event){event.preventDefault();const version=scopeVersion;closePlayerPicker();const input=byId('playerIdInput');const button=byId('playerSearchButton');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}button.disabled=true;button.textContent='查詢中';try{const response=await fetch(scopedURL('/api/v1/admin/player?playerId='+encodeURIComponent(playerID)),{cache:'no-store'});if(version!==scopeVersion)return;if(response.status===404){showPlayerMessage('找不到玩家',playerID+' 不在目前選擇的機構範圍中。','warn');return}if(!response.ok)throw new Error('HTTP '+response.status);const player=await response.json();if(version===scopeVersion)renderPlayerSummary(player)}catch(error){if(version!==scopeVersion)return;showPlayerMessage('暫時無法查詢玩家','請稍後再試，或重新整理 dashboard。','risk')}finally{button.disabled=false;button.textContent='查詢玩家'}}
 function showAccessMessage(body,level){const box=byId('adminAccessMessage');box.hidden=false;box.className='access-message '+(level==='risk'?'risk':level==='warn'?'warn':'');box.textContent=body}
 function renderAdminAccess(data){state.access=data;const message=byId('adminAccessMessage');if(message.classList.contains('risk'))message.hidden=true;const users=data.adminUsers||[];byId('adminUsersEmpty').style.display=users.length?'none':'block';byId('adminUsersBody').innerHTML=users.map(user=>'<tr><td><strong>'+esc(user.googleEmail)+'</strong><div class="muted">'+esc(user.displayName||'未填顯示名稱')+'</div></td><td>'+esc(user.roleLabel||user.role)+'</td><td><span class="pill '+(user.active?'neutral':'warn')+'">'+esc(user.status||'啟用')+'</span></td><td>'+esc(user.updatedAt||'-')+'</td></tr>').join('');const logs=data.auditLogs||[];byId('adminAuditEmpty').style.display=logs.length?'none':'block';byId('adminAuditList').innerHTML=logs.map(log=>'<div class="audit-item"><div><strong>'+esc(log.actionLabel||log.action)+'</strong><div class="audit-meta">'+esc(log.actorEmail||'dashboard')+' → '+esc(log.targetEmail)+'</div></div><div class="audit-meta">'+esc(log.createdAt||'-')+'</div></div>').join('')}
 async function readAPIError(response,fallback){try{const body=await response.json();return body.message||body.error||fallback}catch(error){return fallback}}
 async function loadAdminAccess(){try{const response=await fetch('/api/v1/admin/access',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error(await readAPIError(response,'HTTP '+response.status));renderAdminAccess(await response.json())}catch(error){showAccessMessage(error.message||'暫時無法取得權限與稽核資料。','risk')}}
-async function createAdminUser(event){event.preventDefault();const email=byId('adminGoogleEmail').value.trim();const displayName=byId('adminDisplayName').value.trim();const role=byId('adminRole').value;const button=byId('adminCreateButton');if(!email){showAccessMessage('請輸入 Google 帳號 email。','warn');return}button.disabled=true;button.textContent='新增中';try{const response=await fetch('/api/v1/admin/users',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({googleEmail:email,displayName,role})});if(!response.ok){const fallback=response.status===401?'登入狀態已過期，請重新登入後再試。':response.status===400?'新增失敗，請確認欄位格式後再試。':'新增失敗，請稍後再試。';throw new Error(await readAPIError(response,fallback))}const result=await response.json();byId('adminGoogleEmail').value='';byId('adminDisplayName').value='';showAccessMessage((result.created?'已新增 ':'已更新 ')+(result.user?.googleEmail||email)+'。','');await loadAdminAccess()}catch(error){showAccessMessage(error.message||'新增失敗，請稍後再試。','risk')}finally{button.disabled=false;button.textContent='新增使用者'}}
+async function createAdminUser(event){event.preventDefault();const email=byId('adminGoogleEmail').value.trim();const displayName=byId('adminDisplayName').value.trim();const role=byId('adminRole').value;const button=byId('adminCreateButton');if(!email){showAccessMessage('請輸入 Google 帳號 email。','warn');return}button.disabled=true;button.textContent='新增中';try{const response=await fetch('/api/v1/admin/users',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({googleEmail:email,displayName,role})});if(!response.ok){const fallback=response.status===401?'登入狀態已過期，請重新登入後再試。':response.status===400?'新增失敗，請確認欄位格式後再試。':'新增失敗，請稍後再試。';throw new Error(await readAPIError(response,fallback))}const result=await response.json();byId('adminGoogleEmail').value='';byId('adminDisplayName').value='';showAccessMessage((result.created?'已新增 ':'已更新 ')+(result.user?.googleEmail||email)+'。','');await loadAdminAccess();await loadInstitutions()}catch(error){showAccessMessage(error.message||'新增失敗，請稍後再試。','risk')}finally{button.disabled=false;button.textContent='新增使用者'}}
 function renderDomains(){const list=byId('domainList');list.innerHTML='';const rows=state.data?.cognitiveAverages||[];setText('domainSubtitle','平均分數與樣本數');byId('domainEmpty').style.display=rows.length?'none':'block';for(const item of rows){const t=tone(item);const row=document.createElement('div');row.className='domain-row '+t;row.innerHTML='<div><strong>'+(item.label||item.domain)+'</strong><div class="muted">'+(item.recordCount||0)+' 筆遊戲紀錄</div></div><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(0,Math.min(100,item.averageScore||0))+'%"></div></div><div class="score">'+Number(item.averageScore||0).toFixed(1)+'</div>';list.append(row)}}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
 function renderTasks(data){const list=byId('taskList');list.innerHTML='';for(const task of data.tasks||[]){const t=task.priority==='高'?'risk':task.priority==='中'?'warn':'neutral';const item=document.createElement('div');item.className='task';item.innerHTML='<div><strong>'+task.title+'</strong><div class="task-meta">'+task.id+' · '+task.owner+' · '+task.due+'</div></div><div><span class="pill '+t+'">'+task.status+'</span></div>';list.append(item)}}
@@ -976,10 +991,11 @@ function trendInsight(trend){const scores=trend.map(point=>Number(point.score)||
 function buildAIInsights(data){const insights=[];const domains=[...(data.cognitiveAverages||[])].sort((a,b)=>(a.averageScore||0)-(b.averageScore||0));if(domains.length){const lowest=domains[0];insights.push({source:'認知能力分布',title:lowest.label||lowest.domain,body:domainAdvice(lowest),level:(lowest.averageScore||0)<60?'risk':(lowest.averageScore||0)<75?'warn':'normal'})}const game=(data.games||[]).find(item=>item.status==='需調整'||item.completionRate<70)||(data.games||[]).find(item=>item.status==='待優化'||item.completionRate<80);if(game){insights.push({source:'遊戲內容管理',title:game.name,body:game.nextAction||'降低難度，檢查提示、時間與有效資料判定。',level:game.status==='需調整'||game.completionRate<70?'risk':'warn'})}else{insights.push({source:'遊戲內容管理',title:'遊戲狀態',body:'遊戲內容目前穩定，維持追蹤即可。',level:'normal'})}const trend=data.weeklyTrend||[];if(trend.length>=2){const trendSummary=trendInsight(trend);insights.push({source:'最近 7 個有紀錄日期',title:'分數趨勢',body:trendSummary.body,level:trendSummary.level})}const tasks=data.tasks||[];const urgent=tasks.filter(task=>task.priority==='高'||task.status==='需複核').length;insights.push({source:'待處理事項',title:'追蹤任務',body:tasks.length?('目前有 '+tasks.length+' 件待處理，優先複核低分資料。'):'目前沒有待處理事項。',level:urgent?'risk':tasks.length?'warn':'normal'});return insights}
 function renderAIInsights(data){const list=byId('aiInsightList');list.innerHTML='';const insights=buildAIInsights(data);byId('aiEmpty').style.display=insights.length?'none':'block';for(const insight of insights){const item=document.createElement('article');item.className='card ai-card';item.innerHTML='<div class="ai-card-head"><div class="ai-source">'+insight.source+'</div></div><h3>'+insight.title+'</h3><p>'+insight.body+'</p>';list.append(item)}}
 function renderAll(data){state.data=data;renderStats(data);renderDomains();renderTrend(data);renderTasks(data);renderGames(data);renderRecent(data);renderAIInsights(data)}
-async function refresh(){byId('loadError').style.display='none';try{const response=await fetch('/api/v1/admin/overview',{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);renderAll(await response.json())}catch(error){byId('loadError').style.display='block';setText('updated','連線失敗')}loadAdminAccess()}
+async function refresh(){const version=++refreshVersion;byId('loadError').style.display='none';try{const response=await fetch(scopedURL('/api/v1/admin/overview'),{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();if(version===refreshVersion)renderAll(data)}catch(error){if(version===refreshVersion){byId('loadError').style.display='block';setText('updated','連線失敗')}}loadAdminAccess()}
 byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerIdInput').addEventListener('focus',openPlayerPicker);byId('playerIdInput').addEventListener('click',openPlayerPicker);byId('playerPickerGrid').addEventListener('click',event=>{const button=event.target.closest('[data-player-id]');if(!button)return;byId('playerIdInput').value=button.dataset.playerId;closePlayerPicker()});byId('playerPrevButton').addEventListener('click',()=>{if(state.playerPage>0){state.playerPage--;renderPlayerPicker()}});byId('playerNextButton').addEventListener('click',()=>{const totalPages=Math.ceil(state.playerIDs.length/playerIDsPerPage);if(state.playerPage<totalPages-1){state.playerPage++;renderPlayerPicker()}});document.addEventListener('click',event=>{if(!event.target.closest('#playerSearchForm'))closePlayerPicker()});byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]'))byId('playerResult').hidden=true});byId('adminUserForm').addEventListener('submit',createAdminUser);
-document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.view==='ai'){setView('ai');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
-function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=isAI;byId('aiPage').hidden=!isAI;setText('pageTitle',isAI?'AI 數據分析':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
+document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.view){setView(button.dataset.view);for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
+function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=view!=='dashboard';byId('aiPage').hidden=!isAI;byId('institutionPage').hidden=view!=='institutions';setText('pageTitle',isAI?'AI 數據分析':view==='institutions'?'機構管理':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
+` + institutionJS + `
 byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});refresh();setInterval(refresh,30000);
 </script>
 </body>

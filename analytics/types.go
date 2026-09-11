@@ -3,7 +3,8 @@ package analytics
 import "time"
 
 type DashboardAuthParams struct {
-	Cookie string `header:"Cookie"`
+	InstitutionID string `query:"institutionId"`
+	Cookie        string `header:"Cookie"`
 }
 
 type GuestSignInRequest struct {
@@ -151,8 +152,9 @@ type AgeGroupDomainAverages struct {
 }
 
 type AdminPlayerLookupParams struct {
-	PlayerID string `query:"playerId"`
-	Cookie   string `header:"Cookie"`
+	InstitutionID string `query:"institutionId"`
+	PlayerID      string `query:"playerId"`
+	Cookie        string `header:"Cookie"`
 }
 
 type AdminPlayerIDsResponse struct {

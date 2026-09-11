@@ -242,6 +242,10 @@ func adminUserStatus(active bool) string {
 
 func adminAuditActionLabel(action string) string {
 	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "institution.saved":
+		return "儲存機構資料"
+	case "institution.assigned":
+		return "更新機構歸屬"
 	case "admin_user.created":
 		return "新增後台使用者"
 	case "admin_user.updated":
