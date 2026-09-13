@@ -111,6 +111,26 @@ func TestCognitiveComparisonBoundariesAndScope(t *testing.T) {
 	if err != nil || got.CurrentPlayer.SessionCount != 1 {
 		t.Fatalf("date-only scope: %+v %v", got, err)
 	}
+	p.AllHistory = true
+	p.StartDate = ""
+	p.EndDate = ""
+	p.InstitutionID = strconv.FormatInt(institution, 10)
+	got, err = GetCognitiveComparison(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Period.AllHistory || got.CurrentPlayer.SessionCount != 6 || got.CurrentDomains[0].RecordCount != 6 || got.PreviousPlayer != nil || len(got.PreviousDomains) != 0 {
+		t.Fatalf("all-history player: %+v", got)
+	}
+	p.PlayerID = ""
+	got, err = GetCognitiveComparison(ctx, p)
+	if err != nil || got.CurrentDomains[0].RecordCount != 6 {
+		t.Fatalf("all-history institution: %+v %v", got, err)
+	}
+	p.StartDate = "2026-01-01"
+	if _, err = GetCognitiveComparison(ctx, p); errs.Code(err) != errs.InvalidArgument {
+		t.Fatalf("mixed all/date scope: %v", err)
+	}
 	if _, err = GetCognitiveComparison(ctx, &CognitiveComparisonParams{}); errs.Code(err) != errs.Unauthenticated {
 		t.Fatalf("unauthenticated: %v", err)
 	}

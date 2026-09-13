@@ -130,8 +130,9 @@ unless the user explicitly requests otherwise.
 ## Cognitive Date Comparisons
 
 The cognitive-distribution card and player lookup each have independent date
-controls (7, 30, or 90 days, or custom dates up to 366 days). Both default to
-30 days and compare with the immediately preceding equal-length period. Presets
+controls (all history, 7, 30, or 90 days, or custom dates up to 366 days). Both default to
+30 days and compare with the immediately preceding equal-length period. All history
+uses `allHistory=true`, respects institution/player scope, and omits previous-period comparisons. Presets
 include today in Asia/Taipei; custom dates include both endpoints. No-data periods
 are labeled explicitly and are not interpreted as zero scores.
 

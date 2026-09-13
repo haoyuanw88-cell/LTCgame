@@ -7,6 +7,7 @@ import (
 )
 
 type CognitiveComparisonParams struct {
+	AllHistory    bool   `query:"allHistory"`
 	Cookie        string `header:"Cookie"`
 	InstitutionID string `query:"institutionId"`
 	PlayerID      string `query:"playerId"`
@@ -16,6 +17,7 @@ type CognitiveComparisonParams struct {
 }
 
 type ComparisonPeriod struct {
+	AllHistory        bool   `json:"allHistory"`
 	StartDate         string `json:"startDate"`
 	EndDate           string `json:"endDate"`
 	PreviousStartDate string `json:"previousStartDate"`
@@ -37,6 +39,12 @@ type dashboardDates struct{ start, end string }
 // Dates refer to game_session.done_dt. Presets include today in Asia/Taipei;
 // the comparison is the immediately preceding non-overlapping equal-length period.
 func comparisonPeriod(p *CognitiveComparisonParams, now time.Time) (ComparisonPeriod, error) {
+	if p.AllHistory {
+		if p.RangeDays != 0 || p.StartDate != "" || p.EndDate != "" {
+			return ComparisonPeriod{}, invalidArgument("全部不可與其他日期範圍同時使用")
+		}
+		return ComparisonPeriod{AllHistory: true}, nil
+	}
 	var start, end time.Time
 	var err error
 	todayString := now.In(time.FixedZone("Asia/Taipei", 8*60*60)).Format("2006-01-02")
@@ -92,7 +100,10 @@ func GetCognitiveComparison(ctx context.Context, p *CognitiveComparisonParams) (
 	}
 	currentCtx := context.WithValue(ctx, dashboardDateKey{}, dashboardDates{period.StartDate, period.EndDate})
 	previousCtx := context.WithValue(ctx, dashboardDateKey{}, dashboardDates{period.PreviousStartDate, period.PreviousEndDate})
-	result := &CognitiveComparisonResponse{Period: period}
+	if period.AllHistory {
+		currentCtx = ctx
+	}
+	result := &CognitiveComparisonResponse{Period: period, PreviousDomains: []DomainAverage{}}
 	playerID := strings.ToUpper(strings.TrimSpace(p.PlayerID))
 	if playerID != "" {
 		if !validPlayerID(playerID) {
@@ -101,6 +112,10 @@ func GetCognitiveComparison(ctx context.Context, p *CognitiveComparisonParams) (
 		result.CurrentPlayer, err = loadAdminPlayerSummary(currentCtx, playerID)
 		if err != nil {
 			return nil, err
+		}
+		result.CurrentDomains = result.CurrentPlayer.DomainAverages
+		if period.AllHistory {
+			return result, nil
 		}
 		result.PreviousPlayer, err = loadAdminPlayerSummary(previousCtx, playerID)
 		if err != nil {
@@ -112,6 +127,9 @@ func GetCognitiveComparison(ctx context.Context, p *CognitiveComparisonParams) (
 		result.CurrentDomains, err = loadDomainAverages(currentCtx)
 		if err != nil {
 			return nil, err
+		}
+		if period.AllHistory {
+			return result, nil
 		}
 		result.PreviousDomains, err = loadDomainAverages(previousCtx)
 		if err != nil {
