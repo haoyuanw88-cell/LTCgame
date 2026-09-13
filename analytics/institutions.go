@@ -274,13 +274,22 @@ func withInstitutionScope(ctx context.Context, raw string) (context.Context, err
 // queries. Only dashboard reads use this helper; gameplay writes are unchanged.
 func scopedDashboardSQL(ctx context.Context, query string, args []interface{}) (string, []interface{}) {
 	id, _ := ctx.Value(institutionScopeKey{}).(int64)
-	if id == 0 {
+	dates, hasDates := ctx.Value(dashboardDateKey{}).(dashboardDates)
+	if id == 0 && !hasDates {
 		return query, args
 	}
-	args = append(args, id)
-	prefix := fmt.Sprintf(`WITH player AS (SELECT * FROM public.player WHERE institution_id=$%d OR ($%d=-1 AND institution_id IS NULL)),
- game_session AS (SELECT s.* FROM public.game_session s JOIN player p ON p.p_id=s.p_id),
- metric AS (SELECT m.* FROM public.metric m JOIN game_session s ON s.s_id=m.s_id) `, len(args), len(args))
+	playerFilter, sessionFilter := "TRUE", "TRUE"
+	if id != 0 {
+		args = append(args, id)
+		playerFilter = fmt.Sprintf("institution_id=$%d OR ($%d=-1 AND institution_id IS NULL)", len(args), len(args))
+	}
+	if hasDates {
+		args = append(args, dates.start, dates.end)
+		sessionFilter = fmt.Sprintf("s.done_dt >= $%d::date AND s.done_dt <= $%d::date", len(args)-1, len(args))
+	}
+	prefix := fmt.Sprintf(`WITH player AS (SELECT * FROM public.player WHERE %s),
+ game_session AS (SELECT s.* FROM public.game_session s JOIN player p ON p.p_id=s.p_id WHERE %s),
+ metric AS (SELECT m.* FROM public.metric m JOIN game_session s ON s.s_id=m.s_id) `, playerFilter, sessionFilter)
 	query = strings.TrimSpace(query)
 	if strings.HasPrefix(query, "WITH ") {
 		query = ", " + strings.TrimPrefix(query, "WITH ")

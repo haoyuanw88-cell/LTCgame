@@ -124,6 +124,25 @@ members and history but cannot receive new assignments. Changes are audited.
 
 ## Deployment
 
+User preference: verified project changes should also be synchronized to staging
+unless the user explicitly requests otherwise.
+
+## Cognitive Date Comparisons
+
+The cognitive-distribution card and player lookup each have independent date
+controls (7, 30, or 90 days, or custom dates up to 366 days). Both default to
+30 days and compare with the immediately preceding equal-length period. Presets
+include today in Asia/Taipei; custom dates include both endpoints. No-data periods
+are labeled explicitly and are not interpreted as zero scores.
+
+`GET /api/v1/admin/cognitive-comparison` accepts `institutionId`, optional
+`playerId`, and either `rangeDays` or `startDate`/`endDate` (`YYYY-MM-DD`). The player
+comparison filters scores, session counts, alerts, and recent sessions; profile
+information and wallet balance remain current. Other dashboard cards retain their
+existing scope.
+
+## Deployment Commands
+
 Deploy to Encore Cloud with:
 
 ```bash

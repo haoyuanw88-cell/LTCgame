@@ -51,7 +51,7 @@ func TestDashboardHTMLIncludesAIAnalysisView(t *testing.T) {
 	if strings.Contains(dashboardHTML, "全部資料") {
 		t.Fatal("dashboard HTML should not render the all-data range option")
 	}
-	if !strings.Contains(dashboardHTML, "/api/v1/admin/player?playerId=") {
+	if !strings.Contains(dashboardHTML, "/api/v1/admin/cognitive-comparison?") {
 		t.Fatal("dashboard HTML should fetch the admin player lookup API")
 	}
 	if !strings.Contains(dashboardHTML, "/api/v1/admin/player-ids") {
