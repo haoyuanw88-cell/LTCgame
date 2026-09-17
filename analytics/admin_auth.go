@@ -7,14 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
 	"strings"
 	"time"
 
-	"encore.dev/storage/sqldb"
+	"encore.dev/beta/errs"
 	"google.golang.org/api/idtoken"
 )
 
@@ -238,23 +237,11 @@ func isAllowedAdminEmail(email string) bool {
 }
 
 func isAllowedAdminSignIn(ctx context.Context, email string) (bool, error) {
-	email = normalizeAdminEmail(email)
-	if isAllowedAdminEmail(email) {
-		return true, nil
-	}
-	var allowed bool
-	err := db.QueryRow(ctx, `
-		SELECT is_active
-		FROM admin_user
-		WHERE email_norm = $1
-	`, email).Scan(&allowed)
-	if errors.Is(err, sqldb.ErrNoRows) {
+	_, err := adminPermissionsForEmail(ctx, email)
+	if errs.Code(err) == errs.PermissionDenied {
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	return allowed, nil
+	return err == nil, err
 }
 
 func randomURLToken(byteLength int) (string, error) {

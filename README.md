@@ -118,8 +118,8 @@ Create staff accounts under the existing access-management panel before assignin
 
 The dashboard overview and player lookup endpoints accept `institutionId` (a numeric
 institution ID, `unassigned`, or omitted for all institutions). Filtering happens
-before aggregation and row limits. This is an administrative reporting filter;
-the existing admin login/access rules still apply. Inactive institutions retain their
+before aggregation and row limits. Institution staff are always restricted to their assigned active institution;
+an omitted filter uses that institution and other scopes are rejected. Inactive institutions retain their
 members and history but cannot receive new assignments. Changes are audited.
 
 ## Deployment
@@ -151,3 +151,18 @@ git add -A .
 git commit -m "Update analytics backend"
 git push encore
 ```
+
+## Admin Role Permissions
+
+| Role | Permissions |
+| --- | --- |
+| System administrator | View all reports; manage accounts, roles, institutions, player/staff memberships, and view audit logs |
+| Operations administrator | View all reports; manage institutions and player memberships |
+| Viewer | Read reports and player data across institutions |
+| Institution staff | Read reports and player data only for their assigned active institution |
+
+The access panel supports adding/editing accounts and assigning their institution.
+Institution staff must have an active institution. Only system administrators may
+change staff memberships. Roles and account/institution status are checked in the
+database on every admin API request, including requests using existing sessions.
+Self-demotion and removal of the last active system administrator are rejected.

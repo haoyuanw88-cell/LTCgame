@@ -60,14 +60,19 @@ func GetInstitutions(ctx context.Context, p *DashboardAuthParams) (*Institutions
 	if p == nil {
 		return nil, unauthenticated("admin login required")
 	}
-	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
-		return nil, unauthenticated("admin login required")
+	permissions, err := requireAdminPermissions(ctx, p.Cookie)
+	if err != nil {
+		return nil, err
+	}
+	var scope int64
+	if permissions.Role == "institution_staff" {
+		scope = permissions.InstitutionID
 	}
 	result := &InstitutionsResponse{Institutions: []Institution{}, Players: []InstitutionMember{}, Staff: []InstitutionMember{}}
 	rows, err := db.Query(ctx, `SELECT i.institution_id, i.code, i.name, i.address, i.contact_name, i.notes, i.is_active,
  (SELECT COUNT(*) FROM player p WHERE p.institution_id=i.institution_id),
  (SELECT COUNT(*) FROM admin_user u WHERE u.institution_id=i.institution_id)
- FROM institution i ORDER BY i.is_active DESC, i.code`)
+ FROM institution i WHERE ($1::bigint=0 OR i.institution_id=$1) ORDER BY i.is_active DESC, i.code`, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +88,7 @@ func GetInstitutions(ctx context.Context, p *DashboardAuthParams) (*Institutions
 		return nil, err
 	}
 	rows.Close()
-	players, err := db.Query(ctx, `SELECT TRIM(p_id), COALESCE(institution_id,0) FROM player ORDER BY p_id`)
+	players, err := db.Query(ctx, `SELECT TRIM(p_id), COALESCE(institution_id,0) FROM player WHERE ($1::bigint=0 OR institution_id=$1) ORDER BY p_id`, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +105,9 @@ func GetInstitutions(ctx context.Context, p *DashboardAuthParams) (*Institutions
 		return nil, err
 	}
 	players.Close()
+	if !permissions.ManageUsers {
+		return result, nil
+	}
 	staff, err := db.Query(ctx, `SELECT admin_user_id::text, COALESCE(NULLIF(display_name,'') || ' · ','') || google_email, role_cd, COALESCE(institution_id,0) FROM admin_user ORDER BY email_norm`)
 	if err != nil {
 		return nil, err
@@ -146,9 +154,12 @@ func SaveInstitution(ctx context.Context, p *SaveInstitutionRequest) (*Instituti
 	if p == nil {
 		return nil, invalidArgument("request body is required")
 	}
-	session, err := requireAdminCookieHeader(p.Cookie)
+	session, err := requireAdminPermissions(ctx, p.Cookie)
 	if err != nil {
-		return nil, unauthenticated("admin login required")
+		return nil, err
+	}
+	if !session.ManageInstitutions {
+		return nil, denied("此角色不可修改機構或歸屬")
 	}
 	if err = validateInstitution(p); err != nil {
 		return nil, err
@@ -188,9 +199,15 @@ func AssignInstitution(ctx context.Context, p *AssignInstitutionRequest) (*Insti
 	if p == nil {
 		return nil, invalidArgument("request body is required")
 	}
-	session, err := requireAdminCookieHeader(p.Cookie)
+	session, err := requireAdminPermissions(ctx, p.Cookie)
 	if err != nil {
-		return nil, unauthenticated("admin login required")
+		return nil, err
+	}
+	if !session.ManageInstitutions {
+		return nil, denied("此角色不可修改機構或歸屬")
+	}
+	if p.Kind == "staff" && !session.ManageUsers {
+		return nil, denied("只有系統管理員可變更人員歸屬")
 	}
 	if p.InstitutionID < 0 {
 		return nil, invalidArgument("invalid institution")
@@ -229,6 +246,15 @@ func AssignInstitution(ctx context.Context, p *AssignInstitutionRequest) (*Insti
 	query := `UPDATE player SET institution_id=NULLIF($1,0) WHERE p_id=$2 RETURNING TRIM(p_id)`
 	if p.Kind == "staff" {
 		query = `UPDATE admin_user SET institution_id=NULLIF($1,0),updated_ts=NOW() WHERE admin_user_id=$2::bigint RETURNING admin_user_id::text`
+	}
+	if p.Kind == "staff" && p.InstitutionID == 0 {
+		var role string
+		if err = tx.QueryRow(ctx, `SELECT role_cd FROM admin_user WHERE admin_user_id=$1::bigint FOR UPDATE`, p.MemberID).Scan(&role); err != nil {
+			return nil, err
+		}
+		if role == "institution_staff" {
+			return nil, invalidArgument("機構人員不可解除機構歸屬，請先變更角色")
+		}
 	}
 	var member string
 	if err = tx.QueryRow(ctx, query, p.InstitutionID, p.MemberID).Scan(&member); err != nil {

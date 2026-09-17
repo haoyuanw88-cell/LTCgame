@@ -94,7 +94,7 @@ func GetCognitiveComparison(ctx context.Context, p *CognitiveComparisonParams) (
 	if err != nil {
 		return nil, err
 	}
-	ctx, err = withInstitutionScope(ctx, p.InstitutionID)
+	ctx, err = authorizedDashboardScope(ctx, p.Cookie, p.InstitutionID)
 	if err != nil {
 		return nil, err
 	}

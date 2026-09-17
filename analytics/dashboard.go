@@ -24,7 +24,7 @@ func GetDashboardOverview(ctx context.Context, p *DashboardAuthParams) (*Dashboa
 	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
 		return nil, unauthenticated("admin login required")
 	}
-	ctx, scopeErr := withInstitutionScope(ctx, p.InstitutionID)
+	ctx, scopeErr := authorizedDashboardScope(ctx, p.Cookie, p.InstitutionID)
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
@@ -46,7 +46,7 @@ func GetAdminPlayerSummary(ctx context.Context, p *AdminPlayerLookupParams) (*Ad
 	if !validPlayerID(playerID) {
 		return nil, invalidArgument("playerID must use the P000000 format")
 	}
-	ctx, scopeErr := withInstitutionScope(ctx, p.InstitutionID)
+	ctx, scopeErr := authorizedDashboardScope(ctx, p.Cookie, p.InstitutionID)
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
@@ -63,7 +63,7 @@ func ListAdminPlayerIDs(ctx context.Context, p *DashboardAuthParams) (*AdminPlay
 	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
 		return nil, unauthenticated("admin login required")
 	}
-	ctx, scopeErr := withInstitutionScope(ctx, p.InstitutionID)
+	ctx, scopeErr := authorizedDashboardScope(ctx, p.Cookie, p.InstitutionID)
 	if scopeErr != nil {
 		return nil, scopeErr
 	}
@@ -827,6 +827,11 @@ func Dashboard(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, "/admin/login", http.StatusSeeOther)
 		return
 	}
+	if _, err := adminPermissionsForEmail(req.Context(), session.Email); err != nil {
+		setAdminSecurityHeaders(w, false)
+		http.Error(w, "帳號或機構未獲授權，請聯絡系統管理員", http.StatusForbidden)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	setAdminSecurityHeaders(w, false)
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
@@ -854,6 +859,7 @@ const dashboardHTML = `<!doctype html>
 .admin-account{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:13px;font-weight:800}.logout-btn{border:1px solid var(--line);border-radius:8px;min-height:42px;background:#fff;color:var(--ink);padding:10px 13px;cursor:pointer;font-weight:800}.logout-btn:hover{background:#f7fafb;border-color:#b8c6ce}
 @media(max-width:1040px){.shell{grid-template-columns:1fr}.sidebar{position:relative;height:auto}.side-foot{position:static;margin-top:22px}.layout,.stats,.ai-list,.player-detail-grid,.player-summary-grid,.access-form{grid-template-columns:1fr}.main{padding:22px 18px 38px}}@media(max-width:680px){.topbar,.panel-head{flex-direction:column;align-items:stretch}.actions,.player-search{width:100%}.player-search{flex-wrap:wrap}.player-picker{position:static;width:100%;flex-basis:100%;box-shadow:var(--shadow)}.control,.primary-btn,.player-input,.secondary-btn{width:100%}.domain-row,.audit-item{grid-template-columns:1fr}.score{text-align:left}.hide-sm{display:none}h1{font-size:25px}.value{font-size:28px}}
 ` + comparisonCSS + `
+[data-permission][hidden]{display:none!important}.access-form{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))!important}
 </style>
 </head>
 <body>
@@ -862,12 +868,12 @@ const dashboardHTML = `<!doctype html>
     <div class="brand">LTC 認知遊戲<span>ADMIN OPERATIONS</span></div>
     <nav class="nav" aria-label="後台模組">
       <button class="active" type="button" data-section="dashboardStats"><span class="mark"></span>營運儀表板</button>
-      <button type="button" data-view="institutions"><span class="mark"></span>機構管理</button>
+      <button type="button" data-permission="institutions" hidden data-view="institutions"><span class="mark"></span>機構管理</button>
       <button type="button" data-section="gameManagement"><span class="mark"></span>遊戲內容管理</button>
       <button type="button" data-section="cognitiveTrends"><span class="mark"></span>認知趨勢分析</button>
       <button type="button" data-view="ai"><span class="mark"></span>AI 數據分析</button>
       <button type="button" data-section="taskPanel"><span class="mark"></span>照護追蹤任務</button>
-      <button type="button" data-section="adminAccess"><span class="mark"></span>權限與稽核</button>
+      <button type="button" data-permission="users" hidden data-section="adminAccess"><span class="mark"></span>權限與稽核</button>
     </nav>
     <div class="side-foot"><div>資料範圍：staging</div><div>個資顯示：已遮蔽</div><div>更新頻率：30 秒</div></div>
   </aside>
@@ -911,16 +917,18 @@ const dashboardHTML = `<!doctype html>
           <div class="panel-head"><div><h2>遊戲內容管理</h2><div class="muted">上線狀態、有效率與下一步調整</div></div></div>
           <div style="overflow:auto"><table><thead><tr><th>遊戲</th><th>領域</th><th>有效率</th><th>狀態</th><th>下一步</th></tr></thead><tbody id="gamesBody"></tbody></table></div>
         </article>
-        <article class="panel" id="adminAccess">
-          <div class="panel-head"><div><h2>權限與稽核</h2><div class="muted">新增可登入後台網頁的 Google 帳號</div></div></div>
+        <article class="panel" id="adminAccess" data-permission="users" hidden>
+          <div class="panel-head"><div><h2>權限與稽核</h2><div class="muted">新增或編輯可登入後台的 Google 帳號及權限</div></div></div>
           <form class="access-form" id="adminUserForm" autocomplete="off">
             <input class="control" id="adminGoogleEmail" name="googleEmail" type="email" placeholder="Google 帳號 email" aria-label="Google 帳號 email" required>
             <input class="control" id="adminDisplayName" name="displayName" placeholder="顯示名稱" aria-label="顯示名稱">
-            <select class="control" id="adminRole" name="role" aria-label="後台角色"><option value="operator">營運管理員</option><option value="viewer">檢視者</option><option value="admin">系統管理員</option></select>
-            <button class="primary-btn" id="adminCreateButton" type="submit">新增使用者</button>
+            <select class="control" id="adminRole" name="role" aria-label="後台角色"><option value="operator">營運管理員</option><option value="viewer">檢視者</option><option value="admin">系統管理員</option><option value="institution_staff">機構人員</option></select>
+ <select class="control" id="adminInstitution" aria-label="使用者所屬機構"><option value="0">未分配機構</option></select>
+            <button class="primary-btn" id="adminCreateButton" type="submit">儲存使用者</button>
           </form>
-          <div class="access-message" id="adminAccessMessage" hidden></div>
-          <div style="overflow:auto"><table><thead><tr><th>Google 帳號</th><th>角色</th><th>狀態</th><th>更新時間</th></tr></thead><tbody id="adminUsersBody"></tbody></table></div>
+          <p id="adminRoleHint" class="muted" aria-live="polite"></p><div class="muted">系統管理員：帳號、角色、機構與稽核管理。營運管理員：機構與個案歸屬管理。檢視者：全機構唯讀。機構人員：所屬機構唯讀。</div>
+ <div class="access-message" id="adminAccessMessage" hidden></div>
+          <div style="overflow:auto"><table><thead><tr><th>Google 帳號</th><th>角色</th><th>所屬機構</th><th>狀態</th><th>更新時間</th><th>操作</th></tr></thead><tbody id="adminUsersBody"></tbody></table></div>
           <div class="empty" id="adminUsersEmpty">尚未新增後台使用者</div>
           <h3 class="access-subhead">最近稽核紀錄</h3>
           <div class="audit-list" id="adminAuditList"></div><div class="empty" id="adminAuditEmpty">尚無稽核紀錄</div>
@@ -978,10 +986,10 @@ function closePlayerPicker(){byId('playerPicker').hidden=true}
 async function searchPlayer(event){event.preventDefault();comparisons.player.version++;comparisons.player.pending=false;closePlayerPicker();const input=byId('playerIdInput');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}comparisons.player.playerID=playerID;comparisons.player.result=null;playerComparisonShell(playerID);await loadComparison('player')}
 
 function showAccessMessage(body,level){const box=byId('adminAccessMessage');box.hidden=false;box.className='access-message '+(level==='risk'?'risk':level==='warn'?'warn':'');box.textContent=body}
-function renderAdminAccess(data){state.access=data;const message=byId('adminAccessMessage');if(message.classList.contains('risk'))message.hidden=true;const users=data.adminUsers||[];byId('adminUsersEmpty').style.display=users.length?'none':'block';byId('adminUsersBody').innerHTML=users.map(user=>'<tr><td><strong>'+esc(user.googleEmail)+'</strong><div class="muted">'+esc(user.displayName||'未填顯示名稱')+'</div></td><td>'+esc(user.roleLabel||user.role)+'</td><td><span class="pill '+(user.active?'neutral':'warn')+'">'+esc(user.status||'啟用')+'</span></td><td>'+esc(user.updatedAt||'-')+'</td></tr>').join('');const logs=data.auditLogs||[];byId('adminAuditEmpty').style.display=logs.length?'none':'block';byId('adminAuditList').innerHTML=logs.map(log=>'<div class="audit-item"><div><strong>'+esc(log.actionLabel||log.action)+'</strong><div class="audit-meta">'+esc(log.actorEmail||'dashboard')+' → '+esc(log.targetEmail)+'</div></div><div class="audit-meta">'+esc(log.createdAt||'-')+'</div></div>').join('')}
+function renderAdminAccess(data){state.access=data;const message=byId('adminAccessMessage');if(message.classList.contains('risk'))message.hidden=true;const users=data.adminUsers||[];byId('adminUsersEmpty').style.display=users.length?'none':'block';byId('adminUsersBody').innerHTML=users.map(user=>'<tr><td><strong>'+esc(user.googleEmail)+'</strong><div class="muted">'+esc(user.displayName||'未填顯示名稱')+'</div></td><td>'+esc(user.roleLabel||user.role)+'</td><td>'+esc(user.institutionName||'未分配')+'</td><td><span class="pill '+(user.active?'neutral':'warn')+'">'+esc(user.status||'啟用')+'</span></td><td>'+esc(user.updatedAt||'-')+'</td><td><button class="secondary-btn" type="button" data-edit-admin="'+user.id+'">編輯</button></td></tr>').join('');const logs=data.auditLogs||[];byId('adminAuditEmpty').style.display=logs.length?'none':'block';byId('adminAuditList').innerHTML=logs.map(log=>'<div class="audit-item"><div><strong>'+esc(log.actionLabel||log.action)+'</strong><div class="audit-meta">'+esc(log.actorEmail||'dashboard')+' → '+esc(log.targetEmail)+'</div></div><div class="audit-meta">'+esc(log.createdAt||'-')+'</div></div>').join('')}
 async function readAPIError(response,fallback){try{const body=await response.json();return body.message||body.error||fallback}catch(error){return fallback}}
-async function loadAdminAccess(){try{const response=await fetch('/api/v1/admin/access',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error(await readAPIError(response,'HTTP '+response.status));renderAdminAccess(await response.json())}catch(error){showAccessMessage(error.message||'暫時無法取得權限與稽核資料。','risk')}}
-async function createAdminUser(event){event.preventDefault();const email=byId('adminGoogleEmail').value.trim();const displayName=byId('adminDisplayName').value.trim();const role=byId('adminRole').value;const button=byId('adminCreateButton');if(!email){showAccessMessage('請輸入 Google 帳號 email。','warn');return}button.disabled=true;button.textContent='新增中';try{const response=await fetch('/api/v1/admin/users',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({googleEmail:email,displayName,role})});if(!response.ok){const fallback=response.status===401?'登入狀態已過期，請重新登入後再試。':response.status===400?'新增失敗，請確認欄位格式後再試。':'新增失敗，請稍後再試。';throw new Error(await readAPIError(response,fallback))}const result=await response.json();byId('adminGoogleEmail').value='';byId('adminDisplayName').value='';showAccessMessage((result.created?'已新增 ':'已更新 ')+(result.user?.googleEmail||email)+'。','');await loadAdminAccess();await loadInstitutions()}catch(error){showAccessMessage(error.message||'新增失敗，請稍後再試。','risk')}finally{button.disabled=false;button.textContent='新增使用者'}}
+async function loadAdminAccess(){if(!currentPermissions?.manageUsers)return;try{const response=await fetch('/api/v1/admin/access',{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error(await readAPIError(response,'HTTP '+response.status));renderAdminAccess(await response.json())}catch(error){showAccessMessage(error.message||'暫時無法取得權限與稽核資料。','risk')}}
+async function createAdminUser(event){event.preventDefault();const email=byId('adminGoogleEmail').value.trim();const displayName=byId('adminDisplayName').value.trim();const role=byId('adminRole').value;const button=byId('adminCreateButton');if(!email){showAccessMessage('請輸入 Google 帳號 email。','warn');return}button.disabled=true;button.textContent='新增中';try{const response=await fetch('/api/v1/admin/users',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({googleEmail:email,displayName,role,institutionId:Number(byId('adminInstitution').value)})});if(!response.ok){const fallback=response.status===401?'登入狀態已過期，請重新登入後再試。':response.status===400?'新增失敗，請確認欄位格式後再試。':'新增失敗，請稍後再試。';throw new Error(await readAPIError(response,fallback))}const result=await response.json();byId('adminGoogleEmail').value='';byId('adminDisplayName').value='';showAccessMessage((result.created?'已新增 ':'已更新 ')+(result.user?.googleEmail||email)+'。','');await loadAdminAccess();await loadInstitutions()}catch(error){showAccessMessage(error.message||'新增失敗，請稍後再試。','risk')}finally{button.disabled=false;button.textContent='儲存使用者'}}
 function renderDomains(){renderDomainComparison()}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
 function renderTasks(data){const list=byId('taskList');list.innerHTML='';for(const task of data.tasks||[]){const t=task.priority==='高'?'risk':task.priority==='中'?'warn':'neutral';const item=document.createElement('div');item.className='task';item.innerHTML='<div><strong>'+task.title+'</strong><div class="task-meta">'+task.id+' · '+task.owner+' · '+task.due+'</div></div><div><span class="pill '+t+'">'+task.status+'</span></div>';list.append(item)}}
@@ -997,8 +1005,8 @@ async function refresh(){const version=++refreshVersion;loadComparison('domain')
 byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerIdInput').addEventListener('focus',openPlayerPicker);byId('playerIdInput').addEventListener('click',openPlayerPicker);byId('playerPickerGrid').addEventListener('click',event=>{const button=event.target.closest('[data-player-id]');if(!button)return;byId('playerIdInput').value=button.dataset.playerId;closePlayerPicker()});byId('playerPrevButton').addEventListener('click',()=>{if(state.playerPage>0){state.playerPage--;renderPlayerPicker()}});byId('playerNextButton').addEventListener('click',()=>{const totalPages=Math.ceil(state.playerIDs.length/playerIDsPerPage);if(state.playerPage<totalPages-1){state.playerPage++;renderPlayerPicker()}});document.addEventListener('click',event=>{if(!event.target.closest('#playerSearchForm'))closePlayerPicker()});byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]')){comparisons.player.version++;comparisons.player.pending=false;byId('playerResult').hidden=true}});byId('adminUserForm').addEventListener('submit',createAdminUser);
 document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.view){setView(button.dataset.view);for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
 function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=view!=='dashboard';byId('aiPage').hidden=!isAI;byId('institutionPage').hidden=view!=='institutions';setText('pageTitle',isAI?'AI 數據分析':view==='institutions'?'機構管理':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
-` + institutionJS + comparisonJS + `
-byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});refresh();setInterval(refresh,30000);
+` + permissionsJS + institutionJS + comparisonJS + `
+byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});initAdminConsole();setInterval(()=>{if(currentPermissions)refresh()},30000);
 </script>
 </body>
 </html>`

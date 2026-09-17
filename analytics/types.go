@@ -180,10 +180,11 @@ type AdminPlayerSummary struct {
 }
 
 type CreateAdminUserRequest struct {
-	GoogleEmail string `json:"googleEmail"`
-	DisplayName string `json:"displayName"`
-	Role        string `json:"role"`
-	Cookie      string `header:"Cookie"`
+	InstitutionID int64  `json:"institutionId"`
+	GoogleEmail   string `json:"googleEmail"`
+	DisplayName   string `json:"displayName"`
+	Role          string `json:"role"`
+	Cookie        string `header:"Cookie"`
 }
 
 type CreateAdminUserResponse struct {
@@ -192,15 +193,17 @@ type CreateAdminUserResponse struct {
 }
 
 type AdminUser struct {
-	ID          int64  `json:"id"`
-	GoogleEmail string `json:"googleEmail"`
-	DisplayName string `json:"displayName"`
-	Role        string `json:"role"`
-	RoleLabel   string `json:"roleLabel"`
-	Active      bool   `json:"active"`
-	Status      string `json:"status"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	InstitutionID   int64  `json:"institutionId"`
+	InstitutionName string `json:"institutionName"`
+	ID              int64  `json:"id"`
+	GoogleEmail     string `json:"googleEmail"`
+	DisplayName     string `json:"displayName"`
+	Role            string `json:"role"`
+	RoleLabel       string `json:"roleLabel"`
+	Active          bool   `json:"active"`
+	Status          string `json:"status"`
+	CreatedAt       string `json:"createdAt"`
+	UpdatedAt       string `json:"updatedAt"`
 }
 
 type AdminAuditLog struct {

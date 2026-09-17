@@ -2,6 +2,8 @@ package analytics
 
 import (
 	"context"
+	"encore.dev/storage/sqldb"
+	"errors"
 	"net/mail"
 	"strings"
 	"time"
@@ -14,8 +16,12 @@ func GetAdminAccess(ctx context.Context, p *DashboardAuthParams) (*AdminAccessRe
 	if p == nil {
 		return nil, unauthenticated("admin login required")
 	}
-	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
-		return nil, unauthenticated("admin login required")
+	permissions, err := requireAdminPermissions(ctx, p.Cookie)
+	if err != nil {
+		return nil, err
+	}
+	if !permissions.ManageUsers {
+		return nil, denied("只有系統管理員可查看權限與稽核")
 	}
 	users, err := loadAdminUsers(ctx)
 	if err != nil {
@@ -40,9 +46,12 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	if p == nil {
 		return nil, invalidArgument("request body is required")
 	}
-	session, err := requireAdminCookieHeader(p.Cookie)
+	session, err := requireAdminPermissions(ctx, p.Cookie)
 	if err != nil {
-		return nil, unauthenticated("admin login required")
+		return nil, err
+	}
+	if !session.ManageUsers {
+		return nil, denied("只有系統管理員可管理帳號與角色")
 	}
 	email, err := normalizeAdminGoogleEmail(p.GoogleEmail)
 	if err != nil {
@@ -51,6 +60,12 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	role, err := normalizeAdminRole(p.Role)
 	if err != nil {
 		return nil, err
+	}
+	if p.InstitutionID < 0 || (role == "institution_staff" && p.InstitutionID == 0) {
+		return nil, invalidArgument("機構人員必須指定所屬機構")
+	}
+	if email == session.Email && role != "admin" {
+		return nil, denied("不可降低自己的系統管理員權限")
 	}
 	displayName := cleanText(p.DisplayName, 60)
 	actorEmail := session.Email
@@ -61,15 +76,40 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	}
 	defer tx.Rollback()
 
+	// Serialize role changes so concurrent demotions cannot remove every admin.
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7319401)`); err != nil {
+		return nil, err
+	}
+	var lastAdmin bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM admin_user WHERE email_norm=$1 AND role_cd='admin' AND is_active) AND (SELECT COUNT(*) FROM admin_user WHERE role_cd='admin' AND is_active)<=1`, email).Scan(&lastAdmin); err != nil {
+		return nil, err
+	}
+	if lastAdmin && role != "admin" {
+		return nil, denied("至少需保留一位啟用中的系統管理員")
+	}
+	var institutionName string
+	if p.InstitutionID > 0 {
+		var active bool
+		if err = tx.QueryRow(ctx, `SELECT name,is_active FROM institution WHERE institution_id=$1 FOR SHARE`, p.InstitutionID).Scan(&institutionName, &active); err != nil {
+			if errors.Is(err, sqldb.ErrNoRows) {
+				return nil, invalidArgument("找不到所屬機構")
+			}
+			return nil, err
+		}
+		if !active {
+			return nil, invalidArgument("請選擇啟用中的機構")
+		}
+	}
 	var user AdminUser
 	var created bool
 	err = tx.QueryRow(ctx, `
-		INSERT INTO admin_user (google_email, email_norm, display_name, role_cd, is_active)
-		VALUES ($1, $1, $2, $3, TRUE)
+		INSERT INTO admin_user (google_email, email_norm, display_name, role_cd, is_active, institution_id)
+		VALUES ($1, $1, $2, $3, TRUE, NULLIF($4,0))
 		ON CONFLICT (email_norm) DO UPDATE SET
 			google_email = EXCLUDED.google_email,
 			display_name = EXCLUDED.display_name,
 			role_cd = EXCLUDED.role_cd,
+ institution_id = EXCLUDED.institution_id,
 			is_active = TRUE,
 			updated_ts = NOW()
 		RETURNING
@@ -81,7 +121,7 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 			TO_CHAR(created_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
 			TO_CHAR(updated_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
 			(xmax = 0)
-	`, email, displayName, role).Scan(
+	`, email, displayName, role, p.InstitutionID).Scan(
 		&user.ID,
 		&user.GoogleEmail,
 		&user.DisplayName,
@@ -94,6 +134,8 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	if err != nil {
 		return nil, err
 	}
+	user.InstitutionID = p.InstitutionID
+	user.InstitutionName = institutionName
 	user.RoleLabel = adminRoleLabel(user.Role)
 	user.Status = adminUserStatus(user.Active)
 
@@ -103,8 +145,8 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	}
 	if _, err = tx.Exec(ctx, `
 		INSERT INTO admin_audit_log (action_cd, actor_email, target_email, detail)
-		VALUES ($1, $2, $3, jsonb_build_object('role', $4::text, 'displayName', $5::text))
-	`, action, actorEmail, email, role, displayName); err != nil {
+		VALUES ($1, $2, $3, jsonb_build_object('role', $4::text, 'displayName', $5::text,'institutionId',$6::bigint))
+	`, action, actorEmail, email, role, displayName, p.InstitutionID); err != nil {
 		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -123,7 +165,8 @@ func loadAdminUsers(ctx context.Context) ([]AdminUser, error) {
 			role_cd,
 			is_active,
 			TO_CHAR(created_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
-			TO_CHAR(updated_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI')
+			TO_CHAR(updated_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
+ COALESCE(institution_id,0),COALESCE((SELECT name FROM institution i WHERE i.institution_id=admin_user.institution_id),'')
 		FROM admin_user
 		ORDER BY is_active DESC, updated_ts DESC, email_norm ASC
 	`)
@@ -143,6 +186,7 @@ func loadAdminUsers(ctx context.Context) ([]AdminUser, error) {
 			&user.Active,
 			&user.CreatedAt,
 			&user.UpdatedAt,
+			&user.InstitutionID, &user.InstitutionName,
 		); err != nil {
 			return nil, err
 		}
@@ -215,15 +259,17 @@ func normalizeAdminRole(value string) (string, error) {
 		return "operator", nil
 	}
 	switch role {
-	case "viewer", "operator", "admin":
+	case "viewer", "operator", "admin", "institution_staff":
 		return role, nil
 	default:
-		return "", invalidArgument("role must be viewer, operator, or admin")
+		return "", invalidArgument("role must be viewer, operator, admin, or institution_staff")
 	}
 }
 
 func adminRoleLabel(role string) string {
 	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "institution_staff":
+		return "機構人員"
 	case "viewer":
 		return "檢視者"
 	case "admin":
