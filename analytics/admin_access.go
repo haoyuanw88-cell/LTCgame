@@ -21,7 +21,7 @@ func GetAdminAccess(ctx context.Context, p *DashboardAuthParams) (*AdminAccessRe
 		return nil, err
 	}
 	if !permissions.ManageUsers {
-		return nil, denied("只有系統管理員可查看權限與稽核")
+		return nil, denied("只有系統管理員或營運管理員可查看權限與稽核")
 	}
 	users, err := loadAdminUsers(ctx)
 	if err != nil {
@@ -51,7 +51,7 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 		return nil, err
 	}
 	if !session.ManageUsers {
-		return nil, denied("只有系統管理員可管理帳號與角色")
+		return nil, denied("只有系統管理員或營運管理員可管理帳號與角色")
 	}
 	email, err := normalizeAdminGoogleEmail(p.GoogleEmail)
 	if err != nil {
@@ -64,8 +64,8 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 	if p.InstitutionID < 0 || (role == "institution_staff" && p.InstitutionID == 0) {
 		return nil, invalidArgument("機構人員必須指定所屬機構")
 	}
-	if email == session.Email && role != "admin" {
-		return nil, denied("不可降低自己的系統管理員權限")
+	if email == session.Email && role != "admin" && role != "operator" {
+		return nil, denied("不可移除自己的完整管理權限")
 	}
 	displayName := cleanText(p.DisplayName, 60)
 	actorEmail := session.Email
@@ -81,11 +81,11 @@ func CreateAdminUser(ctx context.Context, p *CreateAdminUserRequest) (*CreateAdm
 		return nil, err
 	}
 	var lastAdmin bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM admin_user WHERE email_norm=$1 AND role_cd='admin' AND is_active) AND (SELECT COUNT(*) FROM admin_user WHERE role_cd='admin' AND is_active)<=1`, email).Scan(&lastAdmin); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM admin_user WHERE email_norm=$1 AND role_cd IN ('admin','operator') AND is_active) AND (SELECT COUNT(*) FROM admin_user WHERE role_cd IN ('admin','operator') AND is_active)<=1`, email).Scan(&lastAdmin); err != nil {
 		return nil, err
 	}
-	if lastAdmin && role != "admin" {
-		return nil, denied("至少需保留一位啟用中的系統管理員")
+	if lastAdmin && role != "admin" && role != "operator" {
+		return nil, denied("至少需保留一位啟用中的系統管理員或營運管理員")
 	}
 	var institutionName string
 	if p.InstitutionID > 0 {

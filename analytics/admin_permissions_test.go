@@ -57,7 +57,7 @@ func TestAdminRoleAuthorization(t *testing.T) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
 	}
-	for _, role := range []string{"operator", "viewer", "institution_staff"} {
+	for _, role := range []string{"viewer", "institution_staff"} {
 		cookie := cookies[role]
 		_, err := GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie})
 		deny(err)
@@ -65,15 +65,38 @@ func TestAdminRoleAuthorization(t *testing.T) {
 		deny(err)
 		_, err = AssignInstitution(ctx, &AssignInstitutionRequest{Cookie: cookie, Kind: "staff", MemberID: "1", InstitutionID: institution})
 		deny(err)
-		if role != "operator" {
-			_, err = SaveInstitution(ctx, &SaveInstitutionRequest{Cookie: cookie})
-			deny(err)
-			_, err = AssignInstitution(ctx, &AssignInstitutionRequest{Cookie: cookie, Kind: "player", MemberID: own})
-			deny(err)
-		}
+		_, err = SaveInstitution(ctx, &SaveInstitutionRequest{Cookie: cookie})
+		deny(err)
+		_, err = AssignInstitution(ctx, &AssignInstitutionRequest{Cookie: cookie, Kind: "player", MemberID: own})
+		deny(err)
 	}
 	if _, err := AssignInstitution(ctx, &AssignInstitutionRequest{Cookie: cookies["operator"], Kind: "player", MemberID: own, InstitutionID: institution}); err != nil {
 		t.Fatal(err)
+	}
+	for _, role := range []string{"admin", "operator"} {
+		cookie := cookies[role]
+		permissions, err := GetAdminPermissions(ctx, &DashboardAuthParams{Cookie: cookie})
+		if err != nil || !permissions.ManageUsers || !permissions.ManageInstitutions {
+			t.Fatalf("%s lacks full access: %+v %v", role, permissions, err)
+		}
+		if _, err = GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie}); err != nil {
+			t.Fatal(err)
+		}
+		user, err := CreateAdminUser(ctx, &CreateAdminUserRequest{Cookie: cookie, GoogleEmail: prefix + "-managed-" + role + "@example.com", Role: "admin"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = AssignInstitution(ctx, &AssignInstitutionRequest{Cookie: cookie, Kind: "staff", MemberID: fmt.Sprint(user.User.ID), InstitutionID: institution}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = SaveInstitution(ctx, &SaveInstitutionRequest{Cookie: cookie, ID: institution, Code: prefix, Name: "Role test", Active: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = GetAdminPlayerSummary(ctx, &AdminPlayerLookupParams{Cookie: cookie, PlayerID: other}); err != nil {
+			t.Fatal(err)
+		}
+		_, err = CreateAdminUser(ctx, &CreateAdminUserRequest{Cookie: cookie, GoogleEmail: prefix + "-" + role + "@example.com", Role: "viewer"})
+		deny(err)
 	}
 	staff := cookies["institution_staff"]
 	ids, err := ListAdminPlayerIDs(ctx, &DashboardAuthParams{Cookie: staff})

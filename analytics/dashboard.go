@@ -926,7 +926,7 @@ const dashboardHTML = `<!doctype html>
  <select class="control" id="adminInstitution" aria-label="使用者所屬機構"><option value="0">未分配機構</option></select>
             <button class="primary-btn" id="adminCreateButton" type="submit">儲存使用者</button>
           </form>
-          <p id="adminRoleHint" class="muted" aria-live="polite"></p><div class="muted">系統管理員：帳號、角色、機構與稽核管理。營運管理員：機構與個案歸屬管理。檢視者：全機構唯讀。機構人員：所屬機構唯讀。</div>
+          <p id="adminRoleHint" class="muted" aria-live="polite"></p><div class="muted">系統管理員與營運管理員：全部權限，包含帳號、角色、機構、個案與人員歸屬及稽核。檢視者：全機構唯讀。機構人員：所屬機構唯讀。</div>
  <div class="access-message" id="adminAccessMessage" hidden></div>
           <div style="overflow:auto"><table><thead><tr><th>Google 帳號</th><th>角色</th><th>所屬機構</th><th>狀態</th><th>更新時間</th><th>操作</th></tr></thead><tbody id="adminUsersBody"></tbody></table></div>
           <div class="empty" id="adminUsersEmpty">尚未新增後台使用者</div>

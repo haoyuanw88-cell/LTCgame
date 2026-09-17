@@ -39,10 +39,8 @@ func adminPermissionsForEmail(ctx context.Context, email string) (*AdminPermissi
 		return nil, denied("帳號已停用")
 	}
 	switch p.Role {
-	case "admin":
+	case "admin", "operator":
 		p.ManageUsers = true
-		p.ManageInstitutions = true
-	case "operator":
 		p.ManageInstitutions = true
 	case "viewer":
 	case "institution_staff":

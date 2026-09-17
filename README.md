@@ -157,12 +157,12 @@ git push encore
 | Role | Permissions |
 | --- | --- |
 | System administrator | View all reports; manage accounts, roles, institutions, player/staff memberships, and view audit logs |
-| Operations administrator | View all reports; manage institutions and player memberships |
+| Operations administrator | Full permissions, identical to system administrator |
 | Viewer | Read reports and player data across institutions |
 | Institution staff | Read reports and player data only for their assigned active institution |
 
 The access panel supports adding/editing accounts and assigning their institution.
-Institution staff must have an active institution. Only system administrators may
+Institution staff must have an active institution. System and operations administrators may
 change staff memberships. Roles and account/institution status are checked in the
 database on every admin API request, including requests using existing sessions.
-Self-demotion and removal of the last active system administrator are rejected.
+Self-demotion to a restricted role and removal of the last active full-access administrator are rejected.

@@ -207,7 +207,7 @@ func AssignInstitution(ctx context.Context, p *AssignInstitutionRequest) (*Insti
 		return nil, denied("此角色不可修改機構或歸屬")
 	}
 	if p.Kind == "staff" && !session.ManageUsers {
-		return nil, denied("只有系統管理員可變更人員歸屬")
+		return nil, denied("只有系統管理員或營運管理員可變更人員歸屬")
 	}
 	if p.InstitutionID < 0 {
 		return nil, invalidArgument("invalid institution")
