@@ -4,8 +4,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$projectPath = 'D:\GitHub\hello-backend'
-$encorePath = 'D:\app\Encore\bin\encore.exe'
+$projectPath = Split-Path -Parent $PSCommandPath
+$encoreCommand = Get-Command encore -ErrorAction SilentlyContinue
+$encorePath = if ($encoreCommand) { $encoreCommand.Source } else { Join-Path $HOME '.encore\bin\encore.exe' }
 $cloudBaseUrl = 'https://staging-hello-8shi.encr.app'
 $cloudDashboardUrl = "$cloudBaseUrl/admin/dashboard"
 
@@ -37,11 +38,13 @@ try {
         throw 'Docker Desktop is installed but not running. Start Docker Desktop and try again.'
     }
 
-    $env:ENCORE_INSTALL = 'D:\app\Encore'
-    $env:Path = "D:\app\Encore\bin;$env:Path"
+    $encoreBin = Split-Path -Parent $encorePath
+    $env:ENCORE_INSTALL = Split-Path -Parent $encoreBin
+    $env:Path = "$encoreBin;$env:Path"
+    $env:LOCALAPPDATA = Join-Path $projectPath '.encore-local'
     Set-Location -LiteralPath $projectPath
     Write-Host 'Starting the local LTC backend with Docker PostgreSQL...' -ForegroundColor Cyan
-    & $encorePath run
+    & $encorePath run --browser=never
 }
 catch {
     Write-Host ''
