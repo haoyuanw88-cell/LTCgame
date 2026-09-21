@@ -172,7 +172,16 @@ Self-demotion to a restricted role and removal of the last active full-access ad
 Game status uses the average TPI score over the latest 30 Taiwan calendar days,
 including today, within the selected institution scope. All reported TPI scores
 participate regardless of quality flag. An unrounded average below 60 means
-需調整; 60 or above means 上線. No recent scores means 資料不足.
+需調整; 60 or above means 正常. No recent scores means 資料不足.
 Manual controls and the manual update endpoint are removed; historical manual
 settings and audit records remain stored but do not override this calculation.
 Recent game records and review tasks use the displayed session TPI average: below 60 shows 需複查; 60 or above shows 完成. Quality flags alone no longer trigger review tasks or dashboard low-score alerts.
+
+## Review Task Processing
+
+Pending tasks show their actual session date, player, score, and owner (未指派
+until claimed). Administrators can open a task, claim it with notes, or mark it
+resolved. Saving assigns the task to the acting administrator. Resolved tasks
+leave the pending list; original scores and historical review labels remain.
+Updates are persisted and audited. Other roles may view scoped tasks but cannot
+change them.

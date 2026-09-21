@@ -466,11 +466,12 @@ func loadWeeklyTrend(ctx context.Context) ([]DashboardTrendPoint, error) {
 
 func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
 	rows, err := dashboardQuery(ctx, `
-		SELECT s.s_id, s.game_cd, MAX(m.dmn_cd)
+		SELECT s.s_id, s.game_cd, MAX(m.dmn_cd), TRIM(s.p_id), ROUND(AVG(m.m_val))::int, TO_CHAR(s.done_dt,'YYYY-MM-DD'), COALESCE(r.owner_email,'未指派'), COALESCE(r.notes,'')
 		FROM metric m
 		JOIN game_session s ON s.s_id = m.s_id
-		WHERE m.metric_cd = 'TPI'
-		  GROUP BY s.s_id, s.game_cd, s.done_dt
+ LEFT JOIN admin_review_task r ON r.s_id=s.s_id
+		WHERE m.metric_cd = 'TPI' AND COALESCE(r.resolved,FALSE)=FALSE
+		  GROUP BY s.s_id, s.game_cd, s.done_dt, s.p_id, r.owner_email, r.notes
  HAVING ROUND(AVG(m.m_val)) < 60
 		ORDER BY s.done_dt DESC, s.s_id ASC
 		LIMIT 4
@@ -482,34 +483,26 @@ func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
 
 	tasks := make([]DashboardTask, 0)
 	for rows.Next() {
-		var sessionID, gameName, domain string
-		if err = rows.Scan(&sessionID, &gameName, &domain); err != nil {
+		var sessionID, gameName, domain, playerID, date, owner, notes string
+		var score int
+		if err = rows.Scan(&sessionID, &gameName, &domain, &playerID, &score, &date, &owner, &notes); err != nil {
 			return nil, err
 		}
 		title := fmt.Sprintf("複查 %s 的 %s 指標", dashboardGameLabel(gameName), dashboardDomainLabel(domain))
 		priority := "高"
 		status := "需複查"
 		tasks = append(tasks, DashboardTask{
-			ID:       "T-" + shortDashboardID(sessionID),
-			Title:    title,
-			Owner:    "照護管理員",
+			ID:        "T-" + shortDashboardID(sessionID),
+			Title:     title,
+			Owner:     owner,
+			SessionID: strings.TrimSpace(sessionID), PlayerID: playerID, Score: score, Notes: notes,
 			Priority: priority,
-			Due:      "今天",
+			Due:      date,
 			Status:   status,
 		})
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
-	}
-	if len(tasks) == 0 {
-		tasks = append(tasks, DashboardTask{
-			ID:       "T-READY",
-			Title:    "目前沒有需複查的低分紀錄",
-			Owner:    "系統",
-			Priority: "低",
-			Due:      "本週",
-			Status:   "已同步",
-		})
 	}
 	return tasks, nil
 }
@@ -546,7 +539,7 @@ func loadGameStatuses(ctx context.Context) ([]DashboardGameStatus, error) {
 		var recentAverage *float64
 		if average.Valid {
 			recentAverage = &average.Float64
-			status = "上線"
+			status = "正常"
 			if average.Float64 < 60 {
 				status = "需調整"
 			}
@@ -940,6 +933,7 @@ const dashboardHTML = `<!doctype html>
         </article>
         <article class="panel" id="taskPanel">
           <div class="panel-head"><div><h2>待處理事項</h2><div class="muted">依優先度排序</div></div></div><div class="task-list" id="taskList"></div>
+<dialog id="taskDialog" style="border:1px solid var(--line);border-radius:12px;width:min(520px,90vw);padding:24px;color:var(--ink)"><h2 id="taskDialogTitle">處理事項</h2><p id="taskDialogDetails"></p><label for="taskNotes">處理備註</label><textarea id="taskNotes" class="control" maxlength="2000" rows="4" style="width:100%;margin:12px 0"></textarea><p id="taskDialogMessage" role="status"></p><div class="actions"><button type="button" class="secondary-btn" id="taskClose">關閉</button><button type="button" class="secondary-btn" id="taskTake">接手並儲存備註</button><button type="button" class="primary-btn" id="taskResolve">標記已處理</button></div></dialog>
         </article>
         <article class="panel">
           <div class="panel-head"><div><h2>最近遊戲紀錄</h2><div class="muted">依完成時間排序</div></div></div>
@@ -997,7 +991,12 @@ async function loadAdminAccess(){if(!currentPermissions?.manageUsers)return;try{
 async function createAdminUser(event){event.preventDefault();const email=byId('adminGoogleEmail').value.trim();const displayName=byId('adminDisplayName').value.trim();const role=byId('adminRole').value;const button=byId('adminCreateButton');if(!email){showAccessMessage('請輸入 Google 帳號 email。','warn');return}button.disabled=true;button.textContent='新增中';try{const response=await fetch('/api/v1/admin/users',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({googleEmail:email,displayName,role,institutionId:Number(byId('adminInstitution').value)})});if(!response.ok){const fallback=response.status===401?'登入狀態已過期，請重新登入後再試。':response.status===400?'新增失敗，請確認欄位格式後再試。':'新增失敗，請稍後再試。';throw new Error(await readAPIError(response,fallback))}const result=await response.json();byId('adminGoogleEmail').value='';byId('adminDisplayName').value='';showAccessMessage((result.created?'已新增 ':'已更新 ')+(result.user?.googleEmail||email)+'。','');await loadAdminAccess();await loadInstitutions()}catch(error){showAccessMessage(error.message||'新增失敗，請稍後再試。','risk')}finally{button.disabled=false;button.textContent='儲存使用者'}}
 function renderDomains(){renderDomainComparison()}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
-function renderTasks(data){const list=byId('taskList');list.innerHTML='';for(const task of data.tasks||[]){const t=task.priority==='高'?'risk':task.priority==='中'?'warn':'neutral';const item=document.createElement('div');item.className='task';item.innerHTML='<div><strong>'+task.title+'</strong><div class="task-meta">'+task.id+' · '+task.owner+' · '+task.due+'</div></div><div><span class="pill '+t+'">'+task.status+'</span></div>';list.append(item)}}
+let selectedTask=null;
+function renderTasks(data){byId('taskList').innerHTML=(data.tasks||[]).map(task=>'<button type="button" class="task" data-task-id="'+esc(task.sessionId)+'" style="width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer"><div><strong>'+esc(task.title)+'</strong><div class="task-meta">'+esc(task.playerId)+' · '+task.score+' 分 · '+esc(task.owner)+' · '+esc(task.due)+'</div></div><span class="pill risk">'+esc(task.status)+'</span></button>').join('')||'<div class="muted">目前沒有待處理事項</div>'}
+byId('taskList').addEventListener('click',event=>{const button=event.target.closest('[data-task-id]');if(!button)return;selectedTask=state.data.tasks.find(t=>t.sessionId===button.dataset.taskId);if(!selectedTask)return;setText('taskDialogTitle',selectedTask.title);setText('taskDialogDetails','玩家 '+selectedTask.playerId+' · '+selectedTask.score+' 分 · 紀錄日期 '+selectedTask.due+' · '+selectedTask.owner);byId('taskNotes').value=selectedTask.notes||'';byId('taskNotes').readOnly=!currentPermissions?.manageUsers;byId('taskTake').hidden=!currentPermissions?.manageUsers;byId('taskResolve').hidden=!currentPermissions?.manageUsers;setText('taskDialogMessage',currentPermissions?.manageUsers?'儲存後會由您接手此事項。':'僅管理員可處理此事項。');byId('taskDialog').showModal()});
+byId('taskClose').addEventListener('click',()=>byId('taskDialog').close());
+async function saveTask(resolved){if(!selectedTask)return;byId('taskTake').disabled=true;byId('taskResolve').disabled=true;try{const response=await fetch('/api/v1/admin/review-task',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({sessionId:selectedTask.sessionId,notes:byId('taskNotes').value,resolved})});if(!response.ok)throw new Error(await readAPIError(response,'儲存失敗'));byId('taskDialog').close();await refresh()}catch(error){setText('taskDialogMessage',error.message)}finally{byId('taskTake').disabled=false;byId('taskResolve').disabled=false}}
+byId('taskTake').addEventListener('click',()=>saveTask(false));byId('taskResolve').addEventListener('click',()=>saveTask(true));
 function renderGames(data){byId('gamesBody').innerHTML=(data.games||[]).map(game=>'<tr><td><strong>'+esc(game.name)+'</strong><div class="muted">'+game.sessions+' 次完成</div></td><td>'+esc(game.domain)+'</td><td>'+(game.recentAverage==null?'—':Number(game.recentAverage).toFixed(1))+'</td><td><span class="pill '+(game.status==='需調整'?'risk':game.status==='資料不足'?'neutral':'')+'">'+esc(game.status)+'</span></td><td>'+esc(game.nextAction)+'</td></tr>').join('')}
 function renderRecent(data){byId('recentBody').innerHTML=(data.recentSessions||[]).map(item=>'<tr><td>'+item.playedAt+'</td><td>'+item.game+'</td><td><strong>'+item.score+'</strong></td><td><span class="pill '+(item.status==='需複查'?'risk':'')+'">'+item.status+'</span></td></tr>').join('')}
 function insightTone(level){if(level==='risk')return 'risk';if(level==='warn')return 'warn';return 'neutral'}

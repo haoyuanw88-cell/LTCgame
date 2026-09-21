@@ -1,0 +1,7 @@
+CREATE TABLE admin_review_task (
+ s_id CHAR(9) PRIMARY KEY REFERENCES game_session(s_id) ON DELETE CASCADE,
+ owner_email TEXT NOT NULL,
+ notes TEXT NOT NULL DEFAULT '',
+ resolved BOOLEAN NOT NULL DEFAULT FALSE,
+ updated_ts TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -37,7 +37,7 @@ func TestRecentGameStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expected := map[string]string{"T01": "上線", "T02": "需調整", "T03": "資料不足", "T04": "上線"}
+	expected := map[string]string{"T01": "正常", "T02": "需調整", "T03": "資料不足", "T04": "正常"}
 	for _, game := range games {
 		want, ok := expected[game.ID]
 		if !ok {

@@ -230,12 +230,16 @@ type DashboardTrendPoint struct {
 }
 
 type DashboardTask struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
-	Owner    string `json:"owner"`
-	Priority string `json:"priority"`
-	Due      string `json:"due"`
-	Status   string `json:"status"`
+	SessionID string `json:"sessionId"`
+	PlayerID  string `json:"playerId"`
+	Score     int    `json:"score"`
+	Notes     string `json:"notes"`
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Owner     string `json:"owner"`
+	Priority  string `json:"priority"`
+	Due       string `json:"due"`
+	Status    string `json:"status"`
 }
 
 type DashboardGameStatus struct {

@@ -321,6 +321,8 @@ func adminUserStatus(active bool) string {
 
 func adminAuditActionLabel(action string) string {
 	switch strings.ToLower(strings.TrimSpace(action)) {
+	case "review.updated":
+		return "處理複查事項"
 	case "game.status_updated":
 		return "調整遊戲狀態"
 	case "institution.saved":
