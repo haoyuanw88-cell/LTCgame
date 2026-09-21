@@ -238,13 +238,14 @@ type DashboardTask struct {
 }
 
 type DashboardGameStatus struct {
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Domain         string `json:"domain"`
-	Sessions       int    `json:"sessions"`
-	CompletionRate int    `json:"completionRate"`
-	Status         string `json:"status"`
-	NextAction     string `json:"nextAction"`
+	RecentAverage  *float64 `json:"recentAverage"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Domain         string   `json:"domain"`
+	Sessions       int      `json:"sessions"`
+	CompletionRate int      `json:"completionRate"`
+	Status         string   `json:"status"`
+	NextAction     string   `json:"nextAction"`
 }
 
 type DashboardRecentSession struct {

@@ -167,11 +167,12 @@ change staff memberships. Roles and account/institution status are checked in th
 database on every admin API request, including requests using existing sessions.
 Self-demotion to a restricted role and removal of the last active full-access administrator are rejected.
 
-## Manual Game Status
+## Automatic Game Status
 
-System and operations administrators can select 需調整 or 上線 in game management.
-The selection is persisted globally across institution filters and audited atomically.
-Viewers and institution staff see a read-only status. Reporting metrics do not override
-manual selections. Migration 10 seeds existing games from their global historical
-assessment, mapping 待優化 to 需調整; new games default to 需調整 until reviewed.
-These labels do not control game-client availability or actual publication.
+Game status uses the average TPI score over the latest 30 Taiwan calendar days,
+including today, within the selected institution scope. All reported TPI scores
+participate regardless of quality flag. An unrounded average below 60 means
+需調整; 60 or above means 上線. No recent scores means 資料不足.
+Manual controls and the manual update endpoint are removed; historical manual
+settings and audit records remain stored but do not override this calculation.
+Right-side review alerts retain their existing logic.
