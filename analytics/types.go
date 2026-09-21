@@ -16,10 +16,11 @@ type GuestSignInRequest struct {
 // desktop login flow. The installation id is used only to convert an existing
 // guest player into the Google player on first sign-in, preserving game data.
 type GoogleSignInRequest struct {
-	IDToken         string `json:"idToken"`
-	Nonce           string `json:"nonce"`
-	InstallationUID string `json:"installationUid"`
-	DisplayName     string `json:"displayName"`
+	ExpectedPlayerID string `json:"expectedPlayerId"`
+	IDToken          string `json:"idToken"`
+	Nonce            string `json:"nonce"`
+	InstallationUID  string `json:"installationUid"`
+	DisplayName      string `json:"displayName"`
 }
 
 type PlayerSessionResponse struct {
