@@ -107,7 +107,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 	}
 	if err := dashboardQueryRow(ctx, `
 		SELECT
-			COUNT(*) FILTER (WHERE valid_yn = FALSE OR m_val < 60),
+			COUNT(*) FILTER (WHERE m_val < 60),
 			COALESCE(ROUND(AVG(m_val))::int, 0),
 			COALESCE(ROUND((100.0 * COUNT(*) FILTER (WHERE valid_yn = TRUE) / NULLIF(COUNT(*), 0))::numeric, 1)::float8, 0)
 		FROM metric
@@ -193,7 +193,7 @@ func loadAdminPlayerSummary(ctx context.Context, playerID string) (*AdminPlayerS
 			COALESCE(w.bal, 0)::int,
 			COUNT(DISTINCT s.s_id)::int,
 			COALESCE(ROUND(AVG(m.m_val)::numeric, 1)::float8, 0),
-			(COUNT(m.m_id) FILTER (WHERE m.valid_yn = FALSE OR m.m_val < 60))::int,
+			(COUNT(m.m_id) FILTER (WHERE m.m_val < 60))::int,
 			TO_CHAR(p.create_dt, 'YYYY-MM-DD'),
 			TO_CHAR(p.last_seen_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
 			COALESCE(TO_CHAR(MAX(s.done_dt), 'YYYY-MM-DD'), '')
@@ -247,7 +247,7 @@ func loadDomainAverages(ctx context.Context) ([]DomainAverage, error) {
 			m.dmn_cd,
 			ROUND(AVG(m.m_val)::numeric, 1)::float8,
 			COUNT(*),
-			BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60)
+			BOOL_OR(m.m_val < 60)
 		FROM metric m
 		WHERE m.metric_cd = 'TPI'
 		GROUP BY m.dmn_cd
@@ -278,7 +278,7 @@ func loadPlayerDomainAverages(ctx context.Context, playerID string) ([]DomainAve
 			m.dmn_cd,
 			ROUND(AVG(m.m_val)::numeric, 1)::float8,
 			COUNT(*)::int,
-			BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60)
+			BOOL_OR(m.m_val < 60)
 		FROM metric m
 		JOIN game_session s ON s.s_id = m.s_id
 		WHERE s.p_id = $1
@@ -390,7 +390,7 @@ func loadAgeGroupDomainAverages(ctx context.Context) ([]AgeGroupDomainAverages, 
 			dmn_cd,
 			ROUND(AVG(m_val)::numeric, 1)::float8,
 			COUNT(*)::int,
-			BOOL_OR(valid_yn = FALSE OR m_val < 60)
+			BOOL_OR(m_val < 60)
 		FROM scored
 		GROUP BY age_group, sort_order, dmn_cd
 		ORDER BY sort_order, dmn_cd
@@ -466,11 +466,12 @@ func loadWeeklyTrend(ctx context.Context) ([]DashboardTrendPoint, error) {
 
 func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
 	rows, err := dashboardQuery(ctx, `
-		SELECT s.s_id, s.game_cd, m.dmn_cd, m.m_val, m.valid_yn
+		SELECT s.s_id, s.game_cd, MAX(m.dmn_cd)
 		FROM metric m
 		JOIN game_session s ON s.s_id = m.s_id
 		WHERE m.metric_cd = 'TPI'
-		  AND (m.valid_yn = FALSE OR m.m_val < 60)
+		  GROUP BY s.s_id, s.game_cd, s.done_dt
+ HAVING ROUND(AVG(m.m_val)) < 60
 		ORDER BY s.done_dt DESC, s.s_id ASC
 		LIMIT 4
 	`)
@@ -482,20 +483,12 @@ func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
 	tasks := make([]DashboardTask, 0)
 	for rows.Next() {
 		var sessionID, gameName, domain string
-		var score float64
-		var valid bool
-		if err = rows.Scan(&sessionID, &gameName, &domain, &score, &valid); err != nil {
+		if err = rows.Scan(&sessionID, &gameName, &domain); err != nil {
 			return nil, err
 		}
-		title := fmt.Sprintf("複核 %s 的 %s 指標", dashboardGameLabel(gameName), dashboardDomainLabel(domain))
-		priority := "中"
-		status := "待處理"
-		if !valid {
-			priority = "高"
-			status = "需複核"
-		} else if score < 60 {
-			priority = "高"
-		}
+		title := fmt.Sprintf("複查 %s 的 %s 指標", dashboardGameLabel(gameName), dashboardDomainLabel(domain))
+		priority := "高"
+		status := "需複查"
 		tasks = append(tasks, DashboardTask{
 			ID:       "T-" + shortDashboardID(sessionID),
 			Title:    title,
@@ -511,7 +504,7 @@ func loadDashboardTasks(ctx context.Context) ([]DashboardTask, error) {
 	if len(tasks) == 0 {
 		tasks = append(tasks, DashboardTask{
 			ID:       "T-READY",
-			Title:    "目前沒有待複核的低分或品質異常紀錄",
+			Title:    "目前沒有需複查的低分紀錄",
 			Owner:    "系統",
 			Priority: "低",
 			Due:      "本週",
@@ -613,7 +606,7 @@ func loadRecentSessions(ctx context.Context) ([]DashboardRecentSession, error) {
 			COALESCE(ROUND(AVG(m.m_val))::int, 0) AS score,
 			s.dur_ms,
 			TO_CHAR(s.done_dt, 'MM/DD') AS played_at,
-			COALESCE(BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60), FALSE) AS has_alert
+			COALESCE(ROUND(AVG(m.m_val)) < 60, FALSE) AS has_alert
 		FROM game_session s
 		LEFT JOIN metric m
 			ON m.s_id = s.s_id
@@ -638,7 +631,7 @@ func loadRecentSessions(ctx context.Context) ([]DashboardRecentSession, error) {
 		}
 		status := "完成"
 		if hasAlert {
-			status = "需複核"
+			status = "需複查"
 		}
 		sessions = append(sessions, DashboardRecentSession{
 			PlayerID: strings.TrimSpace(playerID),
@@ -660,7 +653,7 @@ func loadPlayerRecentSessions(ctx context.Context, playerID string) ([]Dashboard
 			COALESCE(ROUND(AVG(m.m_val))::int, 0) AS score,
 			s.dur_ms,
 			TO_CHAR(s.done_dt, 'MM/DD') AS played_at,
-			COALESCE(BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60), FALSE) AS has_alert
+			COALESCE(ROUND(AVG(m.m_val)) < 60, FALSE) AS has_alert
 		FROM game_session s
 		LEFT JOIN metric m
 			ON m.s_id = s.s_id
@@ -686,7 +679,7 @@ func loadPlayerRecentSessions(ctx context.Context, playerID string) ([]Dashboard
 		}
 		status := "完成"
 		if hasAlert {
-			status = "需複核"
+			status = "需複查"
 		}
 		sessions = append(sessions, DashboardRecentSession{
 			PlayerID: strings.TrimSpace(sessionPlayerID),
@@ -911,7 +904,7 @@ const dashboardHTML = `<!doctype html>
     <section class="grid stats" id="dashboardStats" aria-label="營運摘要">
       <article class="card stat"><div class="label">目前在線人數</div><div class="value" id="online">-</div><div class="delta">近 5 分鐘的玩家人數</div></article>
       <article class="card stat"><div class="label">完成遊戲紀錄</div><div class="value" id="sessions">-</div><div class="delta"><span id="todaySessions">-</span> 筆今日新增</div></article>
-      <article class="card stat"><div class="label">待追蹤警示</div><div class="value" id="alerts">-</div><div class="delta">低分與品質異常資料</div></article>
+      <article class="card stat"><div class="label">待追蹤警示</div><div class="value" id="alerts">-</div><div class="delta">低於 60 分的資料</div></article>
     </section>
     <section class="grid layout">
       <div class="grid">
@@ -1006,11 +999,11 @@ function renderDomains(){renderDomainComparison()}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
 function renderTasks(data){const list=byId('taskList');list.innerHTML='';for(const task of data.tasks||[]){const t=task.priority==='高'?'risk':task.priority==='中'?'warn':'neutral';const item=document.createElement('div');item.className='task';item.innerHTML='<div><strong>'+task.title+'</strong><div class="task-meta">'+task.id+' · '+task.owner+' · '+task.due+'</div></div><div><span class="pill '+t+'">'+task.status+'</span></div>';list.append(item)}}
 function renderGames(data){byId('gamesBody').innerHTML=(data.games||[]).map(game=>'<tr><td><strong>'+esc(game.name)+'</strong><div class="muted">'+game.sessions+' 次完成</div></td><td>'+esc(game.domain)+'</td><td>'+(game.recentAverage==null?'—':Number(game.recentAverage).toFixed(1))+'</td><td><span class="pill '+(game.status==='需調整'?'risk':game.status==='資料不足'?'neutral':'')+'">'+esc(game.status)+'</span></td><td>'+esc(game.nextAction)+'</td></tr>').join('')}
-function renderRecent(data){byId('recentBody').innerHTML=(data.recentSessions||[]).map(item=>'<tr><td>'+item.playedAt+'</td><td>'+item.game+'</td><td><strong>'+item.score+'</strong></td><td><span class="pill '+(item.status==='需複核'?'risk':'')+'">'+item.status+'</span></td></tr>').join('')}
+function renderRecent(data){byId('recentBody').innerHTML=(data.recentSessions||[]).map(item=>'<tr><td>'+item.playedAt+'</td><td>'+item.game+'</td><td><strong>'+item.score+'</strong></td><td><span class="pill '+(item.status==='需複查'?'risk':'')+'">'+item.status+'</span></td></tr>').join('')}
 function insightTone(level){if(level==='risk')return 'risk';if(level==='warn')return 'warn';return 'neutral'}
 function domainAdvice(item){if((item.averageScore||0)<60)return (item.label||item.domain)+'整體分數偏低，建議檢查反應速度與錯誤次數。';if((item.averageScore||0)<75)return (item.label||item.domain)+'整體略低，建議持續比較後續資料。';return (item.label||item.domain)+'表現穩定，維持目前訓練。'}
 function trendInsight(trend){const scores=trend.map(point=>Number(point.score)||0);const latest=scores[scores.length-1];const previous=scores[scores.length-2];const average=scores.reduce((sum,score)=>sum+score,0)/scores.length;const diff=latest-previous;if(latest<60||average<60)return{body:'最近分數偏低，建議優先檢查低分紀錄。',level:'risk'};if(latest<75||average<75)return{body:'最近平均低於 75 分，建議持續追蹤。',level:'warn'};if(diff<=-10&&latest<85)return{body:'最近分數有明顯下降，建議觀察下一筆資料。',level:'warn'};return{body:'最近 '+trend.length+' 個有紀錄日期平均 '+average.toFixed(1)+' 分，整體表現穩定。',level:'normal'}}
-function buildAIInsights(data){const insights=[];const domains=[...(data.cognitiveAverages||[])].sort((a,b)=>(a.averageScore||0)-(b.averageScore||0));if(domains.length){const lowest=domains[0];insights.push({source:'認知能力分布',title:lowest.label||lowest.domain,body:domainAdvice(lowest),level:(lowest.averageScore||0)<60?'risk':(lowest.averageScore||0)<75?'warn':'normal'})}const game=(data.games||[]).find(item=>item.status==='需調整'||item.completionRate<70)||(data.games||[]).find(item=>item.status==='待優化'||item.completionRate<80);if(game){insights.push({source:'遊戲內容管理',title:game.name,body:game.nextAction||'降低難度，檢查提示、時間與有效資料判定。',level:game.status==='需調整'||game.completionRate<70?'risk':'warn'})}else{insights.push({source:'遊戲內容管理',title:'遊戲狀態',body:'遊戲內容目前穩定，維持追蹤即可。',level:'normal'})}const trend=data.weeklyTrend||[];if(trend.length>=2){const trendSummary=trendInsight(trend);insights.push({source:'最近 7 個有紀錄日期',title:'分數趨勢',body:trendSummary.body,level:trendSummary.level})}const tasks=data.tasks||[];const urgent=tasks.filter(task=>task.priority==='高'||task.status==='需複核').length;insights.push({source:'待處理事項',title:'追蹤任務',body:tasks.length?('目前有 '+tasks.length+' 件待處理，優先複核低分資料。'):'目前沒有待處理事項。',level:urgent?'risk':tasks.length?'warn':'normal'});return insights}
+function buildAIInsights(data){const insights=[];const domains=[...(data.cognitiveAverages||[])].sort((a,b)=>(a.averageScore||0)-(b.averageScore||0));if(domains.length){const lowest=domains[0];insights.push({source:'認知能力分布',title:lowest.label||lowest.domain,body:domainAdvice(lowest),level:(lowest.averageScore||0)<60?'risk':(lowest.averageScore||0)<75?'warn':'normal'})}const game=(data.games||[]).find(item=>item.status==='需調整'||item.completionRate<70)||(data.games||[]).find(item=>item.status==='待優化'||item.completionRate<80);if(game){insights.push({source:'遊戲內容管理',title:game.name,body:game.nextAction||'降低難度，檢查提示、時間與有效資料判定。',level:game.status==='需調整'||game.completionRate<70?'risk':'warn'})}else{insights.push({source:'遊戲內容管理',title:'遊戲狀態',body:'遊戲內容目前穩定，維持追蹤即可。',level:'normal'})}const trend=data.weeklyTrend||[];if(trend.length>=2){const trendSummary=trendInsight(trend);insights.push({source:'最近 7 個有紀錄日期',title:'分數趨勢',body:trendSummary.body,level:trendSummary.level})}const tasks=data.tasks||[];const urgent=tasks.filter(task=>task.priority==='高'||task.status==='需複查').length;insights.push({source:'待處理事項',title:'追蹤任務',body:tasks.length?('目前有 '+tasks.length+' 件待處理，優先複核低分資料。'):'目前沒有待處理事項。',level:urgent?'risk':tasks.length?'warn':'normal'});return insights}
 function renderAIInsights(data){const list=byId('aiInsightList');list.innerHTML='';const insights=buildAIInsights(data);byId('aiEmpty').style.display=insights.length?'none':'block';for(const insight of insights){const item=document.createElement('article');item.className='card ai-card';item.innerHTML='<div class="ai-card-head"><div class="ai-source">'+insight.source+'</div></div><h3>'+insight.title+'</h3><p>'+insight.body+'</p>';list.append(item)}}
 function renderAll(data){state.data=data;renderStats(data);renderDomains();renderTrend(data);renderTasks(data);renderGames(data);renderRecent(data);renderAIInsights(data)}
 async function refresh(){const version=++refreshVersion;loadComparison('domain');byId('loadError').style.display='none';try{const response=await fetch(scopedURL('/api/v1/admin/overview'),{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();if(version===refreshVersion)renderAll(data)}catch(error){if(version===refreshVersion){byId('loadError').style.display='block';setText('updated','連線失敗')}}loadAdminAccess()}

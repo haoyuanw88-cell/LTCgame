@@ -59,3 +59,60 @@ func TestRecentGameStatus(t *testing.T) {
 		t.Fatalf("missing games: %v", expected)
 	}
 }
+
+func TestReviewRequiresLowGameScore(t *testing.T) {
+	ctx := context.Background()
+	var player string
+	if err := db.QueryRow(ctx, `INSERT INTO player(auth_uid) VALUES($1) RETURNING p_id`, fmt.Sprintf("review-score-%d", time.Now().UnixNano())).Scan(&player); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Exec(ctx, `DELETE FROM player WHERE p_id=$1`, player) })
+	lowID := ""
+	for _, sample := range []struct {
+		score int
+		valid bool
+	}{{100, false}, {60, false}, {59, true}} {
+		var session string
+		if err := db.QueryRow(ctx, `INSERT INTO game_session(p_id,game_cd,done_dt,dur_ms) VALUES($1,'TST',CURRENT_DATE,1000) RETURNING s_id`, player).Scan(&session); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn) VALUES($1,'VWM','TPI',$2,$3)`, session, sample.score, sample.valid); err != nil {
+			t.Fatal(err)
+		}
+		if sample.score < 60 {
+			lowID = "T-" + shortDashboardID(session)
+		}
+	}
+	sessions, err := loadPlayerRecentSessions(ctx, player)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 3 {
+		t.Fatalf("sessions: %d", len(sessions))
+	}
+	for _, session := range sessions {
+		want := "完成"
+		if session.Score < 60 {
+			want = "需複查"
+		}
+		if session.Status != want {
+			t.Fatalf("score %d status %s", session.Score, session.Status)
+		}
+	}
+	tasks, err := loadDashboardTasks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, task := range tasks {
+		if task.ID == lowID {
+			found = true
+			if task.Status != "需複查" {
+				t.Fatalf("low score not flagged: %+v", task)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("low-score review task missing")
+	}
+}

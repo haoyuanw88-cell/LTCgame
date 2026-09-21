@@ -175,4 +175,4 @@ participate regardless of quality flag. An unrounded average below 60 means
 需調整; 60 or above means 上線. No recent scores means 資料不足.
 Manual controls and the manual update endpoint are removed; historical manual
 settings and audit records remain stored but do not override this calculation.
-Right-side review alerts retain their existing logic.
+Recent game records and review tasks use the displayed session TPI average: below 60 shows 需複查; 60 or above shows 完成. Quality flags alone no longer trigger review tasks or dashboard low-score alerts.
