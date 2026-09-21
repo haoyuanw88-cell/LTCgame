@@ -197,7 +197,39 @@ func loadAdminUsers(ctx context.Context) ([]AdminUser, error) {
 	return users, rows.Err()
 }
 
+type AuditLogParams struct {
+	Cookie   string `header:"Cookie"`
+	BeforeID int64  `query:"beforeId"`
+}
+type AuditLogPage struct {
+	Logs []AdminAuditLog `json:"logs"`
+}
+
+//encore:api public method=GET path=/api/v1/admin/audit-logs
+func GetOlderAuditLogs(ctx context.Context, p *AuditLogParams) (*AuditLogPage, error) {
+	if p == nil {
+		return nil, unauthenticated("admin login required")
+	}
+	permissions, err := requireAdminPermissions(ctx, p.Cookie)
+	if err != nil {
+		return nil, err
+	}
+	if !permissions.ManageUsers {
+		return nil, denied("只有管理員可查看稽核紀錄")
+	}
+	if p.BeforeID <= 0 {
+		return nil, invalidArgument("beforeId must be positive")
+	}
+	logs, err := loadAdminAuditPage(ctx, p.BeforeID)
+	if err != nil {
+		return nil, err
+	}
+	return &AuditLogPage{Logs: logs}, nil
+}
 func loadAdminAuditLogs(ctx context.Context) ([]AdminAuditLog, error) {
+	return loadAdminAuditPage(ctx, 0)
+}
+func loadAdminAuditPage(ctx context.Context, beforeID int64) ([]AdminAuditLog, error) {
 	rows, err := db.Query(ctx, `
 		SELECT
 			admin_audit_log_id,
@@ -207,9 +239,10 @@ func loadAdminAuditLogs(ctx context.Context) ([]AdminAuditLog, error) {
 			COALESCE(detail::text, '{}'),
 			TO_CHAR(created_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI')
 		FROM admin_audit_log
-		ORDER BY created_ts DESC, admin_audit_log_id DESC
+		WHERE ($1::bigint=0 OR admin_audit_log_id<$1)
+ ORDER BY admin_audit_log_id DESC
 		LIMIT 20
-	`)
+	`, beforeID)
 	if err != nil {
 		return nil, err
 	}
