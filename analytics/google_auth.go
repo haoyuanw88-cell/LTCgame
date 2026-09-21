@@ -59,10 +59,10 @@ func GoogleSignIn(ctx context.Context, p *GoogleSignInRequest) (*PlayerSessionRe
 
 	displayName := googleDisplayName(verified.Claims, p.DisplayName)
 	googleAuthUID := hashIdentifier("google:" + verified.Subject)
-	// Recovery is explicitly non-merging: a verified Google subject must already
-	// own the requested player. No INSERT or guest conversion is permitted.
+	// Recovery is non-merging. A narrowly scoped, expiring legacy repair grant
+	// can replace the known placeholder only after verified Google ownership.
 	if p.ExpectedPlayerID != "" {
-		return restoreGooglePlayer(ctx, googleAuthUID, strings.TrimSpace(p.ExpectedPlayerID))
+		return recoverApprovedGooglePlayer(ctx, googleAuthUID, strings.TrimSpace(p.ExpectedPlayerID), verified.Claims, time.Now().UTC())
 	}
 	guestAuthUID := ""
 	if installationUID != "" {
