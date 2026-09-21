@@ -185,3 +185,7 @@ resolved. Saving assigns the task to the acting administrator. Resolved tasks
 leave the pending list; original scores and historical review labels remain.
 Updates are persisted and audited. Other roles may view scoped tasks but cannot
 change them.
+
+Resolved alert history is available from the summary card beside pending alerts.
+Pending counts exclude resolved sessions; resolved counts and history respect the
+selected institution and retain notes, owner, record date, and processing time.

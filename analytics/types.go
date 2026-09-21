@@ -230,16 +230,17 @@ type DashboardTrendPoint struct {
 }
 
 type DashboardTask struct {
-	SessionID string `json:"sessionId"`
-	PlayerID  string `json:"playerId"`
-	Score     int    `json:"score"`
-	Notes     string `json:"notes"`
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Owner     string `json:"owner"`
-	Priority  string `json:"priority"`
-	Due       string `json:"due"`
-	Status    string `json:"status"`
+	ProcessedAt string `json:"processedAt"`
+	SessionID   string `json:"sessionId"`
+	PlayerID    string `json:"playerId"`
+	Score       int    `json:"score"`
+	Notes       string `json:"notes"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Owner       string `json:"owner"`
+	Priority    string `json:"priority"`
+	Due         string `json:"due"`
+	Status      string `json:"status"`
 }
 
 type DashboardGameStatus struct {
@@ -263,6 +264,8 @@ type DashboardRecentSession struct {
 }
 
 type DashboardOverview struct {
+	ResolvedAlerts    int                      `json:"resolvedAlerts"`
+	ResolvedTasks     []DashboardTask          `json:"resolvedTasks"`
 	OnlineUsers       int                      `json:"onlineUsers"`
 	TotalPlayers      int                      `json:"totalPlayers"`
 	CompletedSessions int                      `json:"completedSessions"`

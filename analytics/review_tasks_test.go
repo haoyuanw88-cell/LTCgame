@@ -71,6 +71,10 @@ func TestReviewTaskWorkflow(t *testing.T) {
 		if task == nil || task.Owner != email || task.Notes != req.Notes {
 			t.Fatalf("assignment not saved: %+v", task)
 		}
+		before, err := loadDashboardOverview(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
 		req.Resolved = true
 		if _, err = SaveReviewTask(ctx, req); err != nil {
 			t.Fatal(err)
@@ -78,6 +82,34 @@ func TestReviewTaskWorkflow(t *testing.T) {
 		if find() != nil {
 			t.Fatal("resolved task still pending")
 		}
+		after, err := loadDashboardOverview(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after.ActiveAlerts != before.ActiveAlerts-1 || after.ResolvedAlerts != before.ResolvedAlerts+1 {
+			t.Fatalf("counts did not transfer: before %d/%d after %d/%d", before.ActiveAlerts, before.ResolvedAlerts, after.ActiveAlerts, after.ResolvedAlerts)
+		}
+		found := false
+		for _, item := range after.ResolvedTasks {
+			if item.SessionID == session {
+				found = true
+				if item.Notes != req.Notes || item.Owner != email || item.ProcessedAt == "" || item.Status != "已處理" {
+					t.Fatalf("resolved detail: %+v", item)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("resolved record missing from archive")
+		}
+		otherScope := context.WithValue(ctx, institutionScopeKey{}, int64(999999999))
+		scoped, err := loadDashboardOverview(otherScope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if scoped.ResolvedAlerts != 0 || len(scoped.ResolvedTasks) != 0 {
+			t.Fatal("resolved history leaked across institution scope")
+		}
+
 	}
 	var count int
 	if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM admin_audit_log WHERE action_cd='review.updated' AND target_email=$1`, session).Scan(&count); err != nil || count != 4 {
