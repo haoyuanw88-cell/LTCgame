@@ -166,3 +166,12 @@ Institution staff must have an active institution. System and operations adminis
 change staff memberships. Roles and account/institution status are checked in the
 database on every admin API request, including requests using existing sessions.
 Self-demotion to a restricted role and removal of the last active full-access administrator are rejected.
+
+## Manual Game Status
+
+System and operations administrators can select 需調整 or 上線 in game management.
+The selection is persisted globally across institution filters and audited atomically.
+Viewers and institution staff see a read-only status. Reporting metrics do not override
+manual selections. Migration 10 seeds existing games from their global historical
+assessment, mapping 待優化 to 需調整; new games default to 需調整 until reviewed.
+These labels do not control game-client availability or actual publication.

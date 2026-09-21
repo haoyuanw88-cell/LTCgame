@@ -59,7 +59,9 @@ func TestAdminRoleAuthorization(t *testing.T) {
 	}
 	for _, role := range []string{"viewer", "institution_staff"} {
 		cookie := cookies[role]
-		_, err := GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie})
+		_, err := SetGameStatus(ctx, &SetGameStatusRequest{Cookie: cookie, GameCode: "SUP", Status: "上線"})
+		deny(err)
+		_, err = GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie})
 		deny(err)
 		_, err = CreateAdminUser(ctx, &CreateAdminUserRequest{Cookie: cookie, GoogleEmail: prefix + "-new@example.com", Role: "admin"})
 		deny(err)

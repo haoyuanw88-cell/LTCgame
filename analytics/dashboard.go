@@ -526,9 +526,10 @@ func loadGameStatuses(ctx context.Context) ([]DashboardGameStatus, error) {
 			s.game_cd,
 			COUNT(DISTINCT s.s_id)::int AS sessions,
 			COALESCE(ROUND((100.0 * COUNT(m.m_id) FILTER (WHERE m.valid_yn = TRUE) / NULLIF(COUNT(m.m_id), 0))::numeric)::int, 0) AS valid_rate,
-			COALESCE(BOOL_OR(m.valid_yn = FALSE OR m.m_val < 60), FALSE) AS has_alert,
+			COALESCE(MAX(gs.status), '需調整') AS manual_status,
 			COALESCE(MAX(m.dmn_cd), 'UNK') AS domain
 		FROM game_session s
+        LEFT JOIN admin_game_status gs ON gs.game_cd=s.game_cd
 		LEFT JOIN metric m
 			ON m.s_id = s.s_id
 			AND m.metric_cd = 'TPI'
@@ -544,19 +545,11 @@ func loadGameStatuses(ctx context.Context) ([]DashboardGameStatus, error) {
 	for rows.Next() {
 		var gameName, domain string
 		var sessions, validRate int
-		var hasAlert bool
-		if err = rows.Scan(&gameName, &sessions, &validRate, &hasAlert, &domain); err != nil {
+		var status string
+		if err = rows.Scan(&gameName, &sessions, &validRate, &status, &domain); err != nil {
 			return nil, err
 		}
-		status := "上線"
-		nextAction := dashboardGameNextAction(gameName, false)
-		if hasAlert {
-			status = "需調整"
-			nextAction = dashboardGameNextAction(gameName, true)
-		} else if validRate < 80 {
-			status = "待優化"
-			nextAction = dashboardGameNextAction(gameName, true)
-		}
+		nextAction := dashboardGameNextAction(gameName, status == "需調整")
 		games = append(games, DashboardGameStatus{
 			ID:             gameName,
 			Name:           dashboardGameLabel(gameName),
@@ -914,8 +907,8 @@ const dashboardHTML = `<!doctype html>
           <div class="domain-list" id="domainList"></div><div class="empty" id="domainEmpty">目前沒有符合條件的認知資料</div>
         </article>
         <article class="panel" id="gameManagement">
-          <div class="panel-head"><div><h2>遊戲內容管理</h2><div class="muted">上線狀態、有效率與下一步調整</div></div></div>
-          <div style="overflow:auto"><table><thead><tr><th>遊戲</th><th>領域</th><th>有效率</th><th>狀態</th><th>下一步</th></tr></thead><tbody id="gamesBody"></tbody></table></div>
+          <div class="panel-head"><div><h2>遊戲內容管理</h2><div class="muted">手動狀態、有效率與下一步調整（狀態為全站共用，不控制遊戲實際上架）</div></div></div>
+          <div style="overflow:auto"><table><thead><tr><th>遊戲</th><th>領域</th><th>有效率</th><th>狀態</th><th>下一步</th></tr></thead><tbody id="gamesBody"></tbody></table></div><div id="gameStatusMessage" class="muted" role="status" aria-live="polite"></div>
         </article>
         <article class="panel" id="adminAccess" data-permission="users" hidden>
           <div class="panel-head"><div><h2>權限與稽核</h2><div class="muted">新增或編輯可登入後台的 Google 帳號及權限</div></div></div>
@@ -993,7 +986,9 @@ async function createAdminUser(event){event.preventDefault();const email=byId('a
 function renderDomains(){renderDomainComparison()}
 function renderTrend(data){const chart=byId('trendChart');chart.innerHTML='';const points=data.weeklyTrend||[];byId('trendEmpty').style.display=points.length?'none':'block';for(const point of points){const score=Math.max(0,Math.min(100,Number(point.score)||0));const height=score===0?0:Math.max(6,score);const col=document.createElement('div');col.className='trend-col';col.innerHTML='<div class="muted hide-sm">'+score+'分</div><div class="trend-bar '+(score===0?'zero':'')+'" title="'+point.sessions+' 筆完成" style="height:'+height+'%"></div><div class="trend-label">'+point.date+'</div>';chart.append(col)}}
 function renderTasks(data){const list=byId('taskList');list.innerHTML='';for(const task of data.tasks||[]){const t=task.priority==='高'?'risk':task.priority==='中'?'warn':'neutral';const item=document.createElement('div');item.className='task';item.innerHTML='<div><strong>'+task.title+'</strong><div class="task-meta">'+task.id+' · '+task.owner+' · '+task.due+'</div></div><div><span class="pill '+t+'">'+task.status+'</span></div>';list.append(item)}}
-function renderGames(data){byId('gamesBody').innerHTML=(data.games||[]).map(game=>'<tr><td><strong>'+game.name+'</strong><div class="muted">'+game.sessions+' 次完成</div></td><td>'+game.domain+'</td><td>'+game.completionRate+'%</td><td><span class="pill '+(game.status==='需調整'?'risk':game.status==='待優化'?'warn':'')+'">'+game.status+'</span></td><td>'+game.nextAction+'</td></tr>').join('')}
+let gameStatusSaving=false;
+function renderGames(data){byId('gamesBody').innerHTML=(data.games||[]).map(game=>'<tr><td><strong>'+esc(game.name)+'</strong><div class="muted">'+game.sessions+' 次完成</div></td><td>'+esc(game.domain)+'</td><td>'+game.completionRate+'%</td><td>'+(currentPermissions?.manageUsers?'<div style="display:flex;gap:6px">'+['需調整','上線'].map(status=>'<button type="button" class="secondary-btn" data-game-code="'+esc(game.id)+'" data-game-status="'+status+'" aria-label="'+esc(game.name)+' 設為'+status+'" aria-pressed="'+(game.status===status)+'" '+(gameStatusSaving?'disabled ':'')+'style="'+(game.status===status?'background:'+(status==='上線'?'var(--primary)':'#b94a48')+';color:white':'')+'">'+status+'</button>').join('')+'</div>':'<span class="pill '+(game.status==='需調整'?'risk':'')+'">'+esc(game.status)+'</span>')+'</td><td>'+esc(game.nextAction)+'</td></tr>').join('')}
+byId('gamesBody').addEventListener('click',async event=>{const button=event.target.closest('[data-game-status]');if(!button||gameStatusSaving||button.getAttribute('aria-pressed')==='true')return;const gameCode=button.dataset.gameCode,status=button.dataset.gameStatus;gameStatusSaving=true;renderGames(state.data||{});setText('gameStatusMessage','儲存中…');try{const response=await fetch('/api/v1/admin/game-status',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({gameCode,status})});if(!response.ok)throw new Error(await readAPIError(response,'狀態儲存失敗'));await refresh();setText('gameStatusMessage','已將 '+gameCode+' 設為「'+status+'」（全站共用）。')}catch(error){setText('gameStatusMessage',error.message||'狀態儲存失敗，請重試。')}finally{gameStatusSaving=false;renderGames(state.data||{})}});
 function renderRecent(data){byId('recentBody').innerHTML=(data.recentSessions||[]).map(item=>'<tr><td>'+item.playedAt+'</td><td>'+item.game+'</td><td><strong>'+item.score+'</strong></td><td><span class="pill '+(item.status==='需複核'?'risk':'')+'">'+item.status+'</span></td></tr>').join('')}
 function insightTone(level){if(level==='risk')return 'risk';if(level==='warn')return 'warn';return 'neutral'}
 function domainAdvice(item){if((item.averageScore||0)<60)return (item.label||item.domain)+'整體分數偏低，建議檢查反應速度與錯誤次數。';if((item.averageScore||0)<75)return (item.label||item.domain)+'整體略低，建議持續比較後續資料。';return (item.label||item.domain)+'表現穩定，維持目前訓練。'}
