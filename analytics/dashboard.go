@@ -40,8 +40,8 @@ func GetAdminPlayerSummary(ctx context.Context, p *AdminPlayerLookupParams) (*Ad
 	if p == nil {
 		return nil, invalidArgument("playerID is required")
 	}
-	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
-		return nil, unauthenticated("admin login required")
+	if err := requirePlayerQueryPermission(ctx, p.Cookie); err != nil {
+		return nil, err
 	}
 	playerID := strings.ToUpper(strings.TrimSpace(p.PlayerID))
 	if !validPlayerID(playerID) {
@@ -61,8 +61,8 @@ func ListAdminPlayerIDs(ctx context.Context, p *DashboardAuthParams) (*AdminPlay
 	if p == nil {
 		return nil, unauthenticated("admin login required")
 	}
-	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
-		return nil, unauthenticated("admin login required")
+	if err := requirePlayerQueryPermission(ctx, p.Cookie); err != nil {
+		return nil, err
 	}
 	ctx, scopeErr := authorizedDashboardScope(ctx, p.Cookie, p.InstitutionID)
 	if scopeErr != nil {
@@ -888,7 +888,7 @@ const dashboardHTML = `<!doctype html>
       <div><div class="eyebrow" id="pageEyebrow">LONG-TERM CARE GAME ANALYTICS</div><h1 id="pageTitle">後台管理系統</h1></div>
       <div class="actions">
         <select class="control" id="institutionFilter" aria-label="機構篩選"><option value="">全部機構</option><option value="unassigned">未分配</option></select>
-        <form class="player-search" id="playerSearchForm" autocomplete="off">
+        <form class="player-search" id="playerSearchForm" autocomplete="off" data-permission="players" hidden>
           <input class="player-input" id="playerIdInput" name="playerID" placeholder="玩家 ID" aria-label="玩家 ID">
           <button class="secondary-btn" id="playerSearchButton" type="submit">查詢玩家</button>
           <div class="player-picker" id="playerPicker" hidden>
@@ -990,9 +990,9 @@ function showPlayerMessage(title,body,level){const panel=byId('playerResult');pa
 function renderPlayerSummary(player){const domains=(player.domainAverages||[]).map(item=>'<div class="compact-row"><span>'+esc(item.label||item.domain)+'</span><strong>'+Number(item.averageScore||0).toFixed(1)+'分</strong></div>').join('')||'<div class="muted">尚無領域分數</div>';const recent=(player.recentSessions||[]).map(item=>'<div class="compact-row"><span>'+esc(item.playedAt)+' · '+esc(item.game)+'</span><strong>'+esc(item.score)+'分</strong></div>').join('')||'<div class="muted">尚無遊戲紀錄</div>';const score=Number(player.averageScore||0);const scoreTone=score<60?'risk':score<75?'warn':'neutral';const age=player.age?player.age+' 歲':'未填';byId('playerResult').hidden=false;byId('playerResult').innerHTML='<div class="panel-head"><div><h2>玩家資料查詢</h2><div class="muted">'+esc(player.playerId)+' · '+esc(player.ageGroup||'未填年齡')+' · 最近遊玩 '+esc(player.lastPlayedAt||'尚無紀錄')+'</div></div><button class="close-btn" data-close-player type="button" aria-label="關閉">×</button></div><div class="player-summary-grid"><div class="player-summary-item"><div class="label">平均分</div><strong>'+score.toFixed(1)+'</strong><span class="pill '+scoreTone+'">'+esc(score<60?'高風險':score<75?'整體偏低':'表現良好')+'</span></div><div class="player-summary-item"><div class="label">完成遊戲</div><strong>'+formatter.format(player.sessionCount||0)+'</strong><div class="muted">警示 '+formatter.format(player.alertCount||0)+' 筆</div></div><div class="player-summary-item"><div class="label">基本資料</div><strong>'+esc(age)+'</strong><div class="muted">'+esc(player.sex||'未填')+' · 教育 '+formatter.format(player.educationYears||0)+' 年</div></div><div class="player-summary-item"><div class="label">錢包餘額</div><strong>'+formatter.format(player.walletBalance||0)+'</strong><div class="muted">建立 '+esc(player.createdAt||'-')+'</div></div></div><div class="player-detail-grid"><div><h3>認知領域平均</h3><div class="compact-list">'+domains+'</div></div><div><h3>最近遊戲紀錄</h3><div class="compact-list">'+recent+'</div></div></div>'}
 function renderPlayerPicker(){const grid=byId('playerPickerGrid');const empty=byId('playerPickerEmpty');const count=state.playerIDs.length;const totalPages=count?Math.ceil(count/playerIDsPerPage):0;state.playerPage=Math.min(Math.max(0,state.playerPage),Math.max(0,totalPages-1));grid.innerHTML='';const pageIDs=state.playerIDs.slice(state.playerPage*playerIDsPerPage,state.playerPage*playerIDsPerPage+playerIDsPerPage);for(let index=0;index<playerIDsPerPage;index++){const playerID=pageIDs[index];if(playerID){const button=document.createElement('button');button.className='player-id-option';button.type='button';button.dataset.playerId=playerID;button.textContent=playerID;grid.append(button)}else{const slot=document.createElement('div');slot.className='player-id-placeholder';grid.append(slot)}}empty.style.display=count?'none':'block';empty.textContent=state.playerIDsLoading?'載入中':state.playerIDsError||'目前沒有玩家 ID';setText('playerPageLabel',count?(state.playerPage+1)+' / '+totalPages:'0 / 0');byId('playerPrevButton').disabled=state.playerPage<=0;byId('playerNextButton').disabled=!count||state.playerPage>=totalPages-1}
 async function loadPlayerIDs(){if(state.playerIDsLoaded||state.playerIDsLoading)return;state.playerIDsLoading=true;const version=scopeVersion;state.playerIDsError='';renderPlayerPicker();try{const response=await fetch(scopedURL('/api/v1/admin/player-ids'),{cache:'no-store',credentials:'same-origin'});if(!response.ok)throw new Error('HTTP '+response.status);const body=await response.json();if(version!==scopeVersion)return;state.playerIDs=(body.playerIds||[]).filter(id=>/^P\d{6}$/.test(String(id)));state.playerIDsLoaded=true;state.playerPage=0}catch(error){if(version!==scopeVersion)return;state.playerIDs=[];state.playerIDsError='暫時無法取得玩家 ID'}finally{if(version===scopeVersion){state.playerIDsLoading=false;renderPlayerPicker()}}}
-async function openPlayerPicker(){byId('playerPicker').hidden=false;renderPlayerPicker();await loadPlayerIDs()}
+async function openPlayerPicker(){if(!currentPermissions?.queryPlayers)return;byId('playerPicker').hidden=false;renderPlayerPicker();await loadPlayerIDs()}
 function closePlayerPicker(){byId('playerPicker').hidden=true}
-async function searchPlayer(event){event.preventDefault();comparisons.player.version++;comparisons.player.pending=false;closePlayerPicker();const input=byId('playerIdInput');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}comparisons.player.playerID=playerID;comparisons.player.result=null;playerComparisonShell(playerID);await loadComparison('player')}
+async function searchPlayer(event){event.preventDefault();if(!currentPermissions?.queryPlayers)return;comparisons.player.version++;comparisons.player.pending=false;closePlayerPicker();const input=byId('playerIdInput');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}comparisons.player.playerID=playerID;comparisons.player.result=null;playerComparisonShell(playerID);await loadComparison('player')}
 
 function showAccessMessage(body,level){const box=byId('adminAccessMessage');box.hidden=false;box.className='access-message '+(level==='risk'?'risk':level==='warn'?'warn':'');box.textContent=body}
 function renderAdminAccess(data){state.access=data;const message=byId('adminAccessMessage');if(message.classList.contains('risk'))message.hidden=true;const users=data.adminUsers||[];byId('adminUsersEmpty').style.display=users.length?'none':'block';byId('adminUsersBody').innerHTML=users.map(user=>'<tr><td><strong>'+esc(user.googleEmail)+'</strong><div class="muted">'+esc(user.displayName||'未填顯示名稱')+'</div></td><td>'+esc(user.roleLabel||user.role)+'</td><td>'+esc(user.institutionName||'未分配')+'</td><td><span class="pill '+(user.active?'neutral':'warn')+'">'+esc(user.status||'啟用')+'</span></td><td>'+esc(user.updatedAt||'-')+'</td><td><button class="secondary-btn" type="button" data-edit-admin="'+user.id+'">編輯</button></td></tr>').join('');if(byId('adminAuditList').scrollTop===0&&!auditHistory.loading){auditHistory.version++;auditHistory.logs=data.auditLogs||[];auditHistory.hasMore=auditHistory.logs.length===20;renderAuditHistory()}}

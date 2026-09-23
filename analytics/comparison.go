@@ -106,6 +106,9 @@ func GetCognitiveComparison(ctx context.Context, p *CognitiveComparisonParams) (
 	result := &CognitiveComparisonResponse{Period: period, PreviousDomains: []DomainAverage{}}
 	playerID := strings.ToUpper(strings.TrimSpace(p.PlayerID))
 	if playerID != "" {
+		if err := requirePlayerQueryPermission(ctx, p.Cookie); err != nil {
+			return nil, err
+		}
 		if !validPlayerID(playerID) {
 			return nil, invalidArgument("playerID must use the P000000 format")
 		}

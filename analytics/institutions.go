@@ -88,6 +88,9 @@ func GetInstitutions(ctx context.Context, p *DashboardAuthParams) (*Institutions
 		return nil, err
 	}
 	rows.Close()
+	if !permissions.QueryPlayers {
+		return result, nil
+	}
 	players, err := db.Query(ctx, `SELECT TRIM(p_id), COALESCE(institution_id,0) FROM player WHERE ($1::bigint=0 OR institution_id=$1) ORDER BY p_id`, scope)
 	if err != nil {
 		return nil, err

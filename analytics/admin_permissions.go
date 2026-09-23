@@ -14,6 +14,7 @@ type AdminPermissions struct {
 	InstitutionID      int64  `json:"institutionId"`
 	ManageUsers        bool   `json:"manageUsers"`
 	ManageInstitutions bool   `json:"manageInstitutions"`
+	QueryPlayers       bool   `json:"queryPlayers"`
 }
 
 func denied(message string) error { return &errs.Error{Code: errs.PermissionDenied, Message: message} }
@@ -40,10 +41,12 @@ func adminPermissionsForEmail(ctx context.Context, email string) (*AdminPermissi
 	}
 	switch p.Role {
 	case "admin", "operator":
+		p.QueryPlayers = true
 		p.ManageUsers = true
 		p.ManageInstitutions = true
 	case "viewer":
 	case "institution_staff":
+		p.QueryPlayers = true
 		if p.InstitutionID == 0 || !institutionActive {
 			return nil, denied("機構人員需歸屬啟用中的機構，請聯絡系統管理員")
 		}
@@ -59,6 +62,17 @@ func requireAdminPermissions(ctx context.Context, cookie string) (*AdminPermissi
 	}
 	return adminPermissionsForEmail(ctx, session.Email)
 }
+func requirePlayerQueryPermission(ctx context.Context, cookie string) error {
+	p, err := requireAdminPermissions(ctx, cookie)
+	if err != nil {
+		return err
+	}
+	if !p.QueryPlayers {
+		return denied("此角色無權查詢玩家")
+	}
+	return nil
+}
+
 func authorizedDashboardScope(ctx context.Context, cookie, raw string) (context.Context, error) {
 	p, err := requireAdminPermissions(ctx, cookie)
 	if err != nil {

@@ -57,6 +57,29 @@ func TestAdminRoleAuthorization(t *testing.T) {
 			t.Fatalf("expected permission denied, got %v", err)
 		}
 	}
+	viewer := cookies["viewer"]
+	permissions, err := GetAdminPermissions(ctx, &DashboardAuthParams{Cookie: viewer})
+	if err != nil || permissions.QueryPlayers {
+		t.Fatalf("viewer player permission: %+v %v", permissions, err)
+	}
+	_, err = ListAdminPlayerIDs(ctx, &DashboardAuthParams{Cookie: viewer})
+	deny(err)
+	_, err = GetAdminPlayerSummary(ctx, &AdminPlayerLookupParams{Cookie: viewer, PlayerID: own})
+	deny(err)
+	for _, allHistory := range []bool{false, true} {
+		_, err = GetCognitiveComparison(ctx, &CognitiveComparisonParams{Cookie: viewer, PlayerID: own, AllHistory: allHistory})
+		deny(err)
+	}
+	viewerInstitutions, err := GetInstitutions(ctx, &DashboardAuthParams{Cookie: viewer})
+	if err != nil || len(viewerInstitutions.Players) != 0 || len(viewerInstitutions.Staff) != 0 {
+		t.Fatalf("viewer member leak: %+v %v", viewerInstitutions, err)
+	}
+	if _, err = GetDashboardOverview(ctx, &DashboardAuthParams{Cookie: viewer}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = GetCognitiveComparison(ctx, &CognitiveComparisonParams{Cookie: viewer, AllHistory: true}); err != nil {
+		t.Fatal(err)
+	}
 	for _, role := range []string{"viewer", "institution_staff"} {
 		cookie := cookies[role]
 		_, err := GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie})
@@ -76,7 +99,7 @@ func TestAdminRoleAuthorization(t *testing.T) {
 	for _, role := range []string{"admin", "operator"} {
 		cookie := cookies[role]
 		permissions, err := GetAdminPermissions(ctx, &DashboardAuthParams{Cookie: cookie})
-		if err != nil || !permissions.ManageUsers || !permissions.ManageInstitutions {
+		if err != nil || !permissions.ManageUsers || !permissions.ManageInstitutions || !permissions.QueryPlayers {
 			t.Fatalf("%s lacks full access: %+v %v", role, permissions, err)
 		}
 		if _, err = GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie}); err != nil {
@@ -147,9 +170,11 @@ func TestAdminRoleAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	perms, err := GetAdminPermissions(ctx, &DashboardAuthParams{Cookie: token})
-	if err != nil || perms.Role != "viewer" || perms.ManageUsers {
+	if err != nil || perms.Role != "viewer" || perms.ManageUsers || perms.QueryPlayers {
 		t.Fatalf("stale role: %+v %v", perms, err)
 	}
+	_, err = GetAdminPlayerSummary(ctx, &AdminPlayerLookupParams{Cookie: token, PlayerID: own})
+	deny(err)
 	if _, err = db.Exec(ctx, `UPDATE admin_user SET is_active=FALSE WHERE email_norm=$1`, target); err != nil {
 		t.Fatal(err)
 	}
