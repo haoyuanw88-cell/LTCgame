@@ -523,13 +523,21 @@ func loadDashboardTaskList(ctx context.Context, resolved bool) ([]DashboardTask,
 
 func loadGameStatuses(ctx context.Context) ([]DashboardGameStatus, error) {
 	rows, err := dashboardQuery(ctx, `
+		WITH played_dates AS (
+			SELECT game_cd, done_dt,
+				DENSE_RANK() OVER (PARTITION BY game_cd ORDER BY done_dt DESC) AS date_rank
+			FROM game_session
+			WHERE done_dt <= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date
+			GROUP BY game_cd, done_dt
+		)
 		SELECT
 			s.game_cd,
 			COUNT(DISTINCT s.s_id)::int AS sessions,
 			COALESCE(ROUND((100.0 * COUNT(m.m_id) FILTER (WHERE m.valid_yn = TRUE) / NULLIF(COUNT(m.m_id), 0))::numeric)::int, 0) AS valid_rate,
-			AVG(m.m_val) FILTER (WHERE s.done_dt >= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date - 29 AND s.done_dt <= (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date) AS recent_average,
+			AVG(m.m_val) FILTER (WHERE d.date_rank <= 30) AS recent_average,
 			COALESCE(MAX(m.dmn_cd), 'UNK') AS domain
 		FROM game_session s
+		LEFT JOIN played_dates d ON d.game_cd = s.game_cd AND d.done_dt = s.done_dt
 		LEFT JOIN metric m
 			ON m.s_id = s.s_id
 			AND m.metric_cd = 'TPI'
@@ -560,7 +568,7 @@ func loadGameStatuses(ctx context.Context) ([]DashboardGameStatus, error) {
 		}
 		nextAction := dashboardGameNextAction(gameName, status == "需調整")
 		if !average.Valid {
-			nextAction = "尚無近 30 天分數"
+			nextAction = "最近 30 個遊玩日期內尚無分數"
 		}
 		games = append(games, DashboardGameStatus{
 			ID:             gameName,
@@ -929,7 +937,8 @@ const dashboardHTML = `<!doctype html>
         </article>
         <article class="panel" id="gameManagement">
           <div class="panel-head"><div><h2>遊戲內容管理</h2></div></div>
-          <div style="overflow:auto"><table><thead><tr><th>遊戲</th><th>領域</th><th>近 30 天平均分數</th><th>狀態</th><th>下一步</th></tr></thead><tbody id="gamesBody"></tbody></table></div>
+          <p class="muted">各遊戲取最近 30 個有遊玩紀錄的日期，計算這些日期內所有紀錄的平均分數；不足 30 天則採全部已有日期。</p>
+          <div style="overflow:auto"><table><thead><tr><th>遊戲</th><th>領域</th><th>最近 30 個遊玩日期平均分數</th><th>狀態</th><th>下一步</th></tr></thead><tbody id="gamesBody"></tbody></table></div>
         </article>
         <article class="panel" id="adminAccess" data-permission="users" hidden>
           <div class="panel-head"><div><h2>權限與稽核</h2><div class="muted">新增或編輯可登入後台的 Google 帳號及權限</div></div></div>
