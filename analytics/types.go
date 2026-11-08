@@ -164,6 +164,8 @@ type AdminPlayerIDsResponse struct {
 }
 
 type AdminPlayerSummary struct {
+	ChallengeRuns  int                      `json:"challengeRuns"`
+	ChallengeBest  int                      `json:"challengeBestScore"`
 	PlayerID       string                   `json:"playerId"`
 	Age            int                      `json:"age"`
 	AgeGroup       string                   `json:"ageGroup"`
@@ -264,6 +266,8 @@ type DashboardRecentSession struct {
 }
 
 type DashboardOverview struct {
+	ChallengeRuns     int                      `json:"challengeRuns"`
+	TodayChallenges   int                      `json:"todayChallengeRuns"`
 	ResolvedAlerts    int                      `json:"resolvedAlerts"`
 	ResolvedTasks     []DashboardTask          `json:"resolvedTasks"`
 	OnlineUsers       int                      `json:"onlineUsers"`
