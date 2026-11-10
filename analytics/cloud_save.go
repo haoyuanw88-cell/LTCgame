@@ -151,7 +151,7 @@ func SavePlacement(ctx context.Context, p *CloudPlacement) (*CloudPlacement, err
 		width, height = height, width
 	}
 	var overlap bool
-	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM placement p JOIN furniture f ON f.i_id=p.i_id WHERE p.p_id=$1 AND p.id<>$2::uuid AND p.x<$3+$5 AND p.x+CASE WHEN p.rot%2=1 THEN f.h ELSE f.w END>$3 AND p.y<$4+$6 AND p.y+CASE WHEN p.rot%2=1 THEN f.w ELSE f.h END>$4)`, playerID, p.ID, p.X, p.Y, width, height).Scan(&overlap); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM placement p JOIN furniture f ON f.i_id=p.i_id WHERE p.p_id=$1 AND p.id<>$2::uuid AND p.x<$3::integer+$5::integer AND p.x+CASE WHEN p.rot%2=1 THEN f.h ELSE f.w END>$3::integer AND p.y<$4::integer+$6::integer AND p.y+CASE WHEN p.rot%2=1 THEN f.w ELSE f.h END>$4::integer)`, playerID, p.ID, p.X, p.Y, width, height).Scan(&overlap); err != nil {
 		return nil, err
 	}
 	if overlap {
