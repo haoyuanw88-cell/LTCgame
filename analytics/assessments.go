@@ -176,7 +176,7 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 	if rewardCoins > 0 {
 		result, rewardErr := tx.Exec(ctx, `
 			INSERT INTO coin_tx (p_id, amt, src_cd, op_id, s_id)
-			VALUES ($1, $2, 'GAM', $3, $3)
+			VALUES ($1, $2, 'GAM', $3::varchar, $3::char(9))
 			ON CONFLICT (p_id, op_id) DO NOTHING
 		`, playerID, rewardCoins, sessionID)
 		if rewardErr != nil {
