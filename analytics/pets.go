@@ -52,8 +52,11 @@ func ClaimStarterPetTicket(ctx context.Context) (*PetTicketResponse, error) {
 	}
 	var tickets int
 	var claimed bool
-	err = db.QueryRow(ctx, `WITH old AS (SELECT starter_pet_ticket FROM wallet WHERE p_id=$1 FOR UPDATE), updated AS (UPDATE wallet SET pet_ticket=pet_ticket+CASE WHEN (SELECT starter_pet_ticket FROM old) THEN 0 ELSE 1 END,starter_pet_ticket=TRUE WHERE p_id=$1 RETURNING pet_ticket) SELECT updated.pet_ticket,NOT old.starter_pet_ticket FROM updated,old`, playerID).Scan(&tickets, &claimed)
+	err = db.QueryRow(ctx, `WITH old AS (SELECT starter_pet_ticket FROM wallet WHERE p_id=$1 AND EXISTS(SELECT 1 FROM game_session WHERE p_id=$1 AND state='DONE') FOR UPDATE), updated AS (UPDATE wallet SET pet_ticket=pet_ticket+CASE WHEN (SELECT starter_pet_ticket FROM old) THEN 0 ELSE 1 END,starter_pet_ticket=TRUE WHERE p_id=$1 AND EXISTS(SELECT 1 FROM old) RETURNING pet_ticket) SELECT updated.pet_ticket,NOT old.starter_pet_ticket FROM updated,old`, playerID).Scan(&tickets, &claimed)
 	if err != nil {
+		if errors.Is(err, sqldb.ErrNoRows) {
+			return nil, invalidArgument("complete one game before claiming the pet ticket")
+		}
 		return nil, err
 	}
 	return &PetTicketResponse{Claimed: claimed, Tickets: tickets}, nil
@@ -91,6 +94,13 @@ func DrawPet(ctx context.Context, p *PetDrawRequest) (*PetDrawResponse, error) {
 	}
 	if !errors.Is(err, sqldb.ErrNoRows) {
 		return nil, err
+	}
+	var conflicting bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pet_op WHERE p_id=$1 AND op_id=$2)`, playerID, opID).Scan(&conflicting); err != nil {
+		return nil, err
+	}
+	if conflicting {
+		return nil, invalidArgument("operationId was already used for another pet action")
 	}
 	var itemID int64
 	var price int
@@ -162,11 +172,21 @@ func FeedPet(ctx context.Context, p *PetFeedRequest) (*PetFeedResponse, error) {
 	var result PetFeedResponse
 	err = tx.QueryRow(ctx, `SELECT pi.item_cd,fi.item_cd,p.food,p.fed_ts,v.qty FROM pet_op o JOIN item pi ON pi.i_id=o.pet_i_id JOIN item fi ON fi.i_id=o.item_i_id JOIN pet p ON p.p_id=o.p_id AND p.i_id=o.pet_i_id JOIN inventory v ON v.p_id=o.p_id AND v.i_id=o.item_i_id WHERE o.p_id=$1 AND o.op_id=$2 AND o.kind='FEED'`, playerID, p.OperationID).Scan(&result.PetCode, &result.FoodCode, &result.Food, &result.FedAt, &result.FoodQuantity)
 	if err == nil {
+		if result.PetCode != petCode || result.FoodCode != foodCode {
+			return nil, invalidArgument("operationId was already used for different feed data")
+		}
 		result.Created = false
 		return &result, nil
 	}
 	if !errors.Is(err, sqldb.ErrNoRows) {
 		return nil, err
+	}
+	var conflicting bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pet_op WHERE p_id=$1 AND op_id=$2)`, playerID, p.OperationID).Scan(&conflicting); err != nil {
+		return nil, err
+	}
+	if conflicting {
+		return nil, invalidArgument("operationId was already used for another pet action")
 	}
 	elapsed := int(time.Since(savedAt).Seconds())
 	if elapsed < 0 {
