@@ -111,6 +111,9 @@ func SavePlacement(ctx context.Context, p *CloudPlacement) (*CloudPlacement, err
 	if p == nil || !validPlacementID(p.ID) || p.Version < 0 || p.X < 0 || p.Y < 0 || p.X > 32767 || p.Y > 32767 || p.Rotation < 0 || p.Rotation > 3 {
 		return nil, invalidArgument("invalid placement")
 	}
+	if p.ItemCode == "G_BALL" && (p.X >= 24 || p.Y >= 16) {
+		return nil, invalidArgument("placement is outside the garden grid")
+	}
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return nil, err
