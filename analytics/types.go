@@ -49,6 +49,7 @@ type PlayerProfile struct {
 }
 
 type TrialRequest struct {
+	StimulusJSON     string `json:"stimulusJson"`
 	TrialIndex       int    `json:"trialIndex"`
 	TrialType        string `json:"trialType"`
 	EventCode        string `json:"eventCode"`
@@ -59,13 +60,16 @@ type TrialRequest struct {
 }
 
 type MetricRequest struct {
-	MetricCode  string  `json:"metricCode"`
-	Value       float64 `json:"value"`
-	DomainCode  string  `json:"domainCode"`
-	QualityFlag string  `json:"qualityFlag"`
+	CalculationVersion string  `json:"calculationVersion"`
+	MetricCode         string  `json:"metricCode"`
+	Value              float64 `json:"value"`
+	DomainCode         string  `json:"domainCode"`
+	QualityFlag        string  `json:"qualityFlag"`
 }
 
 type AssessmentRequest struct {
+	TaskVersion      string          `json:"taskVersion"`
+	Mode             string          `json:"mode"`
 	SessionID        string          `json:"sessionId"`
 	SessionToken     string          `json:"sessionToken"`
 	GameCode         string          `json:"gameCode"`

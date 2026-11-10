@@ -2,6 +2,7 @@ package analytics
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"strings"
 	"time"
@@ -77,10 +78,10 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 	defer tx.Rollback()
 
 	result, err := tx.Exec(ctx, `
-		INSERT INTO game_session (s_id, p_id, game_cd, done_dt, dur_ms)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO game_session (s_id, p_id, game_cd, done_dt, dur_ms, start_ts, end_ts, task_ver, mode)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (s_id) DO NOTHING
-	`, sessionID, playerID, gameCode, doneDate, durationMS)
+	`, sessionID, playerID, gameCode, doneDate, durationMS, p.StartedAtUTC, p.EndedAtUTC, evidenceVersion(p.TaskVersion), evidenceMode(p.Mode))
 	if err != nil {
 		return nil, err
 	}
@@ -136,11 +137,11 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 			conditionCode = "UNK"
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO trial_test (s_id, q_no, cond_cd, target, answer, rt_ms)
-			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6)
+			INSERT INTO trial_test (s_id, q_no, cond_cd, target, answer, rt_ms, event_cd, result_cd, data)
+			VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), $6, NULLIF($7,''), NULLIF($8,''), $9::jsonb)
 		`, sessionID, questionNumber, conditionCode,
 			cleanText(trial.ExpectedResponse, 500), cleanText(trial.ActualResponse, 500),
-			maxInt(0, trial.ReactionTimeMS)); err != nil {
+			maxInt(0, trial.ReactionTimeMS), trial.EventCode, trial.OutcomeCode, evidenceJSON(trial.StimulusJSON)); err != nil {
 			return nil, err
 		}
 		trialCount++
@@ -155,12 +156,12 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 		}
 		valid := strings.EqualFold(strings.TrimSpace(metric.QualityFlag), "valid")
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO metric (s_id, dmn_cd, metric_cd, m_val, valid_yn)
-			VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO metric (s_id, dmn_cd, metric_cd, m_val, valid_yn, calc_ver)
+			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (s_id, dmn_cd, metric_cd) DO UPDATE SET
 				m_val = EXCLUDED.m_val,
-				valid_yn = EXCLUDED.valid_yn
-		`, sessionID, domainCode, metricCode, metric.Value, valid); err != nil {
+				valid_yn = EXCLUDED.valid_yn, calc_ver = EXCLUDED.calc_ver
+		`, sessionID, domainCode, metricCode, metric.Value, valid, evidenceVersion(metric.CalculationVersion)); err != nil {
 			return nil, err
 		}
 		metricCount++
@@ -209,6 +210,19 @@ func validateAssessment(p *AssessmentRequest) error {
 	if p == nil {
 		return invalidArgument("request body is required")
 	}
+	if len(p.TaskVersion) > 32 || (p.Mode != "" && p.Mode != "test" && p.Mode != "practice" && p.Mode != "legacy") {
+		return invalidArgument("invalid task version or mode")
+	}
+	for _, trial := range p.Trials {
+		if len(trial.EventCode) > 8 || len(trial.OutcomeCode) > 8 || len(trial.StimulusJSON) > 16384 || (trial.StimulusJSON != "" && !json.Valid([]byte(trial.StimulusJSON))) {
+			return invalidArgument("invalid trial evidence")
+		}
+	}
+	for _, metric := range p.Metrics {
+		if len(metric.CalculationVersion) > 32 {
+			return invalidArgument("invalid calculation version")
+		}
+	}
 	if !validSessionID(strings.TrimSpace(p.SessionID)) {
 		return invalidArgument("sessionId must use the S00000000 format")
 	}
@@ -228,6 +242,25 @@ func validateAssessment(p *AssessmentRequest) error {
 		return invalidArgument("too many metrics")
 	}
 	return nil
+}
+
+func evidenceVersion(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "legacy"
+	}
+	return strings.TrimSpace(value)
+}
+func evidenceMode(value string) string {
+	if value == "" {
+		return "legacy"
+	}
+	return value
+}
+func evidenceJSON(value string) string {
+	if value == "" {
+		return "{}"
+	}
+	return value
 }
 
 func validSessionID(value string) bool {

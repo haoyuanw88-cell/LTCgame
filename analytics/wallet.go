@@ -116,6 +116,13 @@ func PurchaseItem(ctx context.Context, p *PurchaseRequest) (*PurchaseResponse, e
 		return nil, err
 	}
 	if existingTransaction != "" {
+		var matches bool
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM coin_tx t JOIN coin_tx_item d ON d.tx_id=t.tx_id JOIN item i ON i.i_id=d.i_id WHERE t.p_id=$1 AND t.op_id=$2 AND t.src_cd='BUY' AND i.item_cd=$3 AND d.qty=$4)`, playerID, opID, itemCode, p.Quantity).Scan(&matches); err != nil {
+			return nil, err
+		}
+		if !matches {
+			return nil, invalidArgument("operationId was already used for a different purchase")
+		}
 		var quantity, spent int
 		if err = tx.QueryRow(ctx, `
 			SELECT inv.qty, -t.amt
@@ -138,7 +145,7 @@ func PurchaseItem(ctx context.Context, p *PurchaseRequest) (*PurchaseResponse, e
 
 	var itemID int64
 	var unitPrice int
-	if err = tx.QueryRow(ctx, `SELECT i_id, price FROM item WHERE item_cd = $1`, itemCode).Scan(&itemID, &unitPrice); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT i_id, price FROM item WHERE item_cd = $1 AND active AND type_cd <> 'PET'`, itemCode).Scan(&itemID, &unitPrice); err != nil {
 		if errors.Is(err, sqldb.ErrNoRows) {
 			return nil, invalidArgument("itemCode is not sold by the server")
 		}
