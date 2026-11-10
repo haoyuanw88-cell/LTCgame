@@ -1,5 +1,21 @@
 # 資料庫 v13 與相容連接
 
+## Migration 14：寵物跨設備存檔
+
+- `wallet.pet_ticket`：免費盲盒券數，例如完成第一場遊戲後為 `1`。
+- `wallet.starter_pet_ticket`：首場遊戲獎勵是否已領，避免換設備重複領取。
+- `pet_op`：保存抽寵物與餵食操作編號；網路重送不會再次扣款或消耗食物。
+- `item` 新增 15 種 `PET` 商品；`pet` 仍以 `p_id + i_id` 綁定寵物與玩家。
+- 新帳號第一次讀取雲端存檔時，會建立原遊戲預設的兔子與小貓。
+
+實際例子：玩家 `P000123` 在電腦 A 抽到 `P_DOG`，資料寫入 `pet(P000123, P_DOG)`；同一 Google 帳號在電腦 B 登入後，`GET /api/v1/save` 會讀回小狗。玩家 `P000124` 不會看到這隻小狗。
+
+新增 API：
+
+- `POST /api/v1/pets/starter-ticket`：完成至少一場遊戲後領一次免費券。
+- `POST /api/v1/pets/draw`：由後端隨機抽未擁有寵物，使用免費券或扣 100 金幣。
+- `POST /api/v1/pets/feed`：扣除目前玩家背包的一份食物並增加 24 小時飽食度。
+
 ## 備份
 - 舊文件/原始碼與 Unity Assets/new LTC：D:/LTC-backups/2026-11-10-before-cloud-save/
 - staging-ltc.dump：完整 PostgreSQL custom-format 備份（包含玩家資料，勿提交 Git）。
