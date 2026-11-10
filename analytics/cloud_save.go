@@ -25,6 +25,7 @@ type CloudPlacement struct {
 }
 type CloudSave struct {
 	PlayerID   string           `json:"playerId"`
+	PetTickets int              `json:"petTickets"`
 	Inventory  []CloudInventory `json:"inventory"`
 	Pets       []CloudPet       `json:"pets"`
 	Placements []CloudPlacement `json:"placements"`
@@ -39,6 +40,14 @@ func GetCloudSave(ctx context.Context) (*CloudSave, error) {
 		return nil, err
 	}
 	result := &CloudSave{PlayerID: playerID, Inventory: []CloudInventory{}, Pets: []CloudPet{}, Placements: []CloudPlacement{}}
+	// Rabbit and cat were the original client defaults. Provision them per account so
+	// a new device sees the same starter collection without trusting local PlayerPrefs.
+	if _, err = db.Exec(ctx, `INSERT INTO pet(p_id,i_id,food,fed_ts) SELECT $1,i.i_id,$2,NOW() FROM item i WHERE i.item_cd IN ('P_RABBIT','P_CAT') ON CONFLICT(p_id,i_id) DO NOTHING`, playerID, petFullFood); err != nil {
+		return nil, err
+	}
+	if err = db.QueryRow(ctx, `SELECT pet_ticket FROM wallet WHERE p_id=$1`, playerID).Scan(&result.PetTickets); err != nil {
+		return nil, err
+	}
 	rows, err := db.Query(ctx, `SELECT i.item_cd,v.qty FROM inventory v JOIN item i ON i.i_id=v.i_id WHERE v.p_id=$1 ORDER BY i.item_cd`, playerID)
 	if err != nil {
 		return nil, err
@@ -56,7 +65,7 @@ func GetCloudSave(ctx context.Context) (*CloudSave, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err = db.Query(ctx, `SELECT i.item_cd,p.food,p.fed_ts FROM pet p JOIN item i ON i.i_id=p.i_id WHERE p.p_id=$1 ORDER BY i.item_cd`, playerID)
+	rows, err = db.Query(ctx, `SELECT i.item_cd,GREATEST(0,p.food-EXTRACT(EPOCH FROM (NOW()-p.fed_ts))::integer),NOW() FROM pet p JOIN item i ON i.i_id=p.i_id WHERE p.p_id=$1 ORDER BY i.item_cd`, playerID)
 	if err != nil {
 		return nil, err
 	}
