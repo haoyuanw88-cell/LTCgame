@@ -28,6 +28,16 @@ namespace LTC.DesktopAssistant
 
         public AssistantState CurrentState => currentState;
         public string CurrentPetId { get; private set; } = string.Empty;
+        public Image CharacterImage => characterImage;
+        public bool ReduceMotion { get; set; }
+
+        /// <summary>保留角色腳下的空間給快捷列。</summary>
+        public void SetBottomOffset(float offset)
+        {
+            if (characterRect == null) return;
+            basePosition.y = offset;
+            characterRect.anchoredPosition = basePosition;
+        }
 
         void Awake()
         {
@@ -43,7 +53,7 @@ namespace LTC.DesktopAssistant
             stateTime += Time.unscaledDeltaTime;
 
             // 待機與說話時保持完全靜止，避免被誤認為仍在活動。
-            float bob = currentState == AssistantState.Thinking
+            float bob = !ReduceMotion && currentState == AssistantState.Thinking
                 ? Mathf.Sin(stateTime * 2.2f) * 4f
                 : 0f;
             characterRect.anchoredPosition = basePosition + Vector2.up * bob;
@@ -54,6 +64,7 @@ namespace LTC.DesktopAssistant
             // 各狀態固定使用完整預覽圖，避免切換影格時出現裁切或零碎圖案。
             if (characterImage != null && idleSprite != null) characterImage.sprite = idleSprite;
 
+            if (ReduceMotion) return;
             switch (currentState)
             {
                 case AssistantState.Thinking:

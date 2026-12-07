@@ -24,15 +24,15 @@ public static class AssessmentEndpoints
         if (player is null) return Results.Unauthorized();
         if (!Guid.TryParse(request.SessionId, out var sessionId) || sessionId == Guid.Empty || request.EndedAtUtc < request.StartedAtUtc)
             return Results.BadRequest(new { error = "場次識別碼或時間範圍無效。" });
-        if (await db.AssessmentSessions.AnyAsync(x => x.Id == sessionId, ct))
-            return Results.Ok(new { sessionId, status = "already_received" });
+        var existingOwner = await FindSessionOwnerAsync(db, sessionId, ct);
+        if (existingOwner.HasValue) return ExistingSession(sessionId, existingOwner.Value, player.PlayerId);
 
         var game = await db.Games.Include(x => x.Domain)
             .SingleOrDefaultAsync(x => x.Code == request.GameCode && x.IsActive, ct);
         if (game is null) return Results.BadRequest(new { error = $"未知或已停用的遊戲：{request.GameCode}" });
 
         var trials = request.Trials ?? [];
-        if (trials.Any(x => x.TrialIndex is < 0 or > short.MaxValue) ||
+        if (trials.Any(x => x == null || x.TrialIndex is < 0 or > short.MaxValue) ||
             trials.GroupBy(x => x.TrialIndex).Any(x => x.Count() > 1))
             return Results.BadRequest(new { error = "trialIndex 必須唯一且介於 0 到 32767。" });
 
@@ -63,11 +63,14 @@ public static class AssessmentEndpoints
                 PresentationDurationMs = trial.PresentationDurationMs
             });
 
-        var requestedDomainCodes = (request.Metrics ?? []).Where(x => !string.IsNullOrWhiteSpace(x.DomainCode))
+        var metrics = request.Metrics ?? [];
+        if (metrics.Any(x => x == null))
+            return Results.BadRequest(new { error = "metrics 不可包含空白項目。" });
+        var requestedDomainCodes = metrics.Where(x => !string.IsNullOrWhiteSpace(x.DomainCode))
             .Select(x => x.DomainCode!).Distinct().ToArray();
         var domains = await db.CognitiveDomains.Where(x => requestedDomainCodes.Contains(x.Code))
             .ToDictionaryAsync(x => x.Code, ct);
-        foreach (var metric in request.Metrics ?? [])
+        foreach (var metric in metrics)
         {
             var domain = !string.IsNullOrWhiteSpace(metric.DomainCode) && domains.TryGetValue(metric.DomainCode, out var selected)
                 ? selected : game.Domain;
@@ -83,10 +86,25 @@ public static class AssessmentEndpoints
         }
 
         db.AssessmentSessions.Add(session);
-        await db.SaveChangesAsync(ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException)
+        {
+            // 同時上傳同一場次時，DB 的唯一鍵仍是最後一道檢查。
+            var owner = await FindSessionOwnerAsync(db, sessionId, ct);
+            if (!owner.HasValue) throw;
+            return ExistingSession(sessionId, owner.Value, player.PlayerId);
+        }
         return Results.Created($"/api/v1/assessments/{session.Id}", new
             { session.Id, status = "stored", trials = session.Trials.Count, metrics = session.Metrics.Count });
     }
+
+    private static Task<long?> FindSessionOwnerAsync(LtcDbContext db, Guid sessionId, CancellationToken ct) =>
+        db.AssessmentSessions.Where(x => x.Id == sessionId).Select(x => (long?)x.PlayerId).SingleOrDefaultAsync(ct);
+
+    private static IResult ExistingSession(Guid sessionId, long ownerId, long playerId) =>
+        ownerId == playerId
+            ? Results.Ok(new { sessionId, status = "already_received" })
+            : Results.Conflict(new { error = "無法使用此場次識別碼。" });
 
     private static async Task<IResult> HistoryAsync(int? limit, HttpRequest request, IIdentityService identity,
         LtcDbContext db, CancellationToken ct)

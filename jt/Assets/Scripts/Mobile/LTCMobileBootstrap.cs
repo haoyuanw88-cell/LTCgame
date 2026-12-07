@@ -103,7 +103,7 @@ namespace LTC.Mobile
 #else
                 eventSystem.AddComponent<StandaloneInputModule>();
 #endif
-                DontDestroyOnLoad(eventSystem);
+                // 備用輸入系統隨場景卸載，避免下一個場景已有輸入系統時互相搶事件。
             }
         }
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Runtime.InteropServices;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace LTC.DesktopAssistant.Windows
 {
@@ -24,6 +25,7 @@ namespace LTC.DesktopAssistant.Windows
         IntPtr originalStyle;
         IntPtr originalExtendedStyle;
         bool clickThroughActive;
+        AssistantStateMenu petMenu;
 
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
         const int GwlStyle = -16;
@@ -60,6 +62,9 @@ namespace LTC.DesktopAssistant.Windows
             int x, int y, int width, int height, uint flags);
         [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
         [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr handle);
+        bool showShortcutHeld;
 
         static IntPtr GetWindowLongPtr(IntPtr handle, int index) => IntPtr.Size == 8
             ? GetWindowLongPtr64(handle, index) : GetWindowLongPtr32(handle, index);
@@ -83,6 +88,7 @@ namespace LTC.DesktopAssistant.Windows
             Application.targetFrameRate = Mathf.Clamp(
                 Mathf.RoundToInt(DesktopOverlayPreferences.GetFloat("TargetFps", settings.targetFrameRate)), 15, 60);
             ConfigureCamera();
+            petMenu = FindFirstObjectByType<AssistantStateMenu>();
             yield return new WaitForEndOfFrame();
             ApplyNativeOverlay();
         }
@@ -90,7 +96,21 @@ namespace LTC.DesktopAssistant.Windows
         void Update()
         {
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
-            if (!NativeOverlayApplied || !ClickThroughOutside) return;
+            if (!NativeOverlayApplied) return;
+            // 浮窗沒有焦點時也能喚回寵物，且同一次按住只開啟一次。
+            bool shortcut = (GetAsyncKeyState(0x12) & 0x8000) != 0 &&
+                ((GetAsyncKeyState(0x5b) | GetAsyncKeyState(0x5c)) & 0x8000) != 0 &&
+                (GetAsyncKeyState(0x50) & 0x8000) != 0;
+            if (shortcut && !showShortcutHeld && petMenu != null)
+            {
+                SetClickThrough(false);
+                SetForegroundWindow(windowHandle);
+                petMenu.Show();
+            }
+            showShortcutHeld = shortcut;
+            if (!ClickThroughOutside) return;
+            // 拖曳跨出寵物區塊時仍保留滑鼠控制，直到玩家放開。
+            if (Mouse.current?.leftButton.isPressed == true && !clickThroughActive) return;
             SetClickThrough(!IsCursorOverInteractiveRegion());
 #endif
         }
@@ -172,8 +192,9 @@ namespace LTC.DesktopAssistant.Windows
         {
             if (!GetCursorPos(out Point cursor)) return false;
             Vector2 screenPoint = new Vector2(cursor.x, Screen.height - cursor.y);
+            if (petMenu != null && petMenu.ContainsPointer(screenPoint)) return true;
             foreach (RectTransform region in interactiveRegions)
-                if (region != null && region.gameObject.activeInHierarchy &&
+                if (region != null && (petMenu == null || region != petMenu.transform) && region.gameObject.activeInHierarchy &&
                     RectTransformUtility.RectangleContainsScreenPoint(region, screenPoint, null))
                     return true;
             return false;

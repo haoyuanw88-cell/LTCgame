@@ -17,9 +17,17 @@ namespace LTC.DesktopAssistant.AI
     {
         /// <summary>完成一次有效分析時通知提醒模組；失敗或取消時不觸發。</summary>
         public event Action<VisionAnalysisResult> AnalysisCompleted;
+        public event Action AnalysisStarted;
+        public event Action<string> AnalysisFailed;
 
         /// <summary>最近一次成功且已正規化的分析結果。</summary>
         public VisionAnalysisResult LatestResult { get; private set; }
+        public Task<ScreenCaptureFrame> CaptureForQuestionAsync(CancellationToken token) =>
+            captureController.CaptureForQuestionAsync(token);
+        public string SelectedSourceName => captureController.SelectedSourceName;
+        public void SelectNextSource() => captureController.SelectNextSource();
+        public event Action AnalysisSourceChanged;
+        public event Action AnalysisModeChanged;
 
         [SerializeField] VisionAnalysisSettings settings;
         [SerializeField] DesktopCaptureController captureController;
@@ -35,6 +43,7 @@ namespace LTC.DesktopAssistant.AI
 
         ScreenCaptureFrame latestFrame;
         CancellationTokenSource lifetimeCancellation;
+        CancellationTokenSource activeAnalysisCancellation;
         IGameVisionAnalysisService analysisService;
         Coroutine pendingAnalysisRoutine;
         float lastAnalysisTime = float.NegativeInfinity;
@@ -42,10 +51,12 @@ namespace LTC.DesktopAssistant.AI
         bool analysisInProgress;
 
         public bool AutomaticAnalysisEnabled => automaticAnalysis;
-        public bool IsUsingMockService => settings != null && settings.useMockService;
+        bool useMockService;
+        public bool IsUsingMockService => useMockService;
 
         void Awake()
         {
+            useMockService = settings != null && settings.useMockService;
             lifetimeCancellation = new CancellationTokenSource();
             analyzeButton.onClick.AddListener(AnalyzeLatest);
             automaticButton.onClick.AddListener(ToggleAutomaticAnalysis);
@@ -55,6 +66,7 @@ namespace LTC.DesktopAssistant.AI
         void Start()
         {
             captureController.FrameChanged += HandleFrameChanged;
+            captureController.SourceChanged += HandleSourceChanged;
             RebuildService();
             statusLabel.text = "請先擷取一張有變化的畫面。";
             summaryLabel.text = "尚無分析結果。";
@@ -64,7 +76,11 @@ namespace LTC.DesktopAssistant.AI
 
         void OnDestroy()
         {
-            if (captureController != null) captureController.FrameChanged -= HandleFrameChanged;
+            if (captureController != null)
+            {
+                captureController.FrameChanged -= HandleFrameChanged;
+                captureController.SourceChanged -= HandleSourceChanged;
+            }
             if (analyzeButton != null) analyzeButton.onClick.RemoveListener(AnalyzeLatest);
             if (automaticButton != null) automaticButton.onClick.RemoveListener(ToggleAutomaticAnalysis);
             if (serviceModeButton != null) serviceModeButton.onClick.RemoveListener(ToggleServiceMode);
@@ -105,12 +121,14 @@ namespace LTC.DesktopAssistant.AI
                 SchedulePendingAnalysis(remaining);
                 return;
             }
+            CancelPendingAnalysis();
             _ = AnalyzeFrameAsync(latestFrame, lifetimeCancellation.Token);
         }
 
         public void ToggleAutomaticAnalysis()
         {
             automaticAnalysis = !automaticAnalysis;
+            if (!automaticAnalysis) CancelPendingAnalysis();
             automaticButtonLabel.text = automaticAnalysis ? "停止自動分析" : "啟用自動分析";
             statusLabel.text = automaticAnalysis
                 ? "自動分析已啟用，只處理有變化且通過冷卻時間的畫面。"
@@ -124,24 +142,21 @@ namespace LTC.DesktopAssistant.AI
             if (enabled != automaticAnalysis) ToggleAutomaticAnalysis();
         }
 
-        public void ToggleServiceMode()
-        {
-            settings.useMockService = !settings.useMockService;
-            RebuildService();
-            statusLabel.text = settings.useMockService
-                ? "已切換為本機 Mock，不會上傳圖片。"
-                : "已切換為安全後端代理；Unity 內沒有 OpenAI API Key。";
-        }
+        public void ToggleServiceMode() => SetUseMockService(!useMockService);
 
         /// <summary>設定是否使用本機 Mock；真實模式仍只會呼叫安全後端代理。</summary>
         public void SetUseMockService(bool useMock)
         {
-            if (settings.useMockService == useMock) return;
-            settings.useMockService = useMock;
+            if (useMockService == useMock) return;
+            useMockService = useMock;
+            CancelPendingAnalysis();
+            activeAnalysisCancellation?.Cancel();
+            ClearAnalysis();
             RebuildService();
             statusLabel.text = useMock
                 ? "已切換為本機 Mock，不會上傳圖片。"
                 : "已切換為安全後端代理；Unity 內沒有 OpenAI API Key。";
+            AnalysisModeChanged?.Invoke();
         }
 
         void HandleFrameChanged(ScreenCaptureFrame frame)
@@ -151,13 +166,37 @@ namespace LTC.DesktopAssistant.AI
             if (automaticAnalysis) AnalyzeLatest();
         }
 
-        async Task AnalyzeFrameAsync(ScreenCaptureFrame frame, CancellationToken cancellationToken)
+        void HandleSourceChanged()
         {
+            latestFrame = null;
+            CancelPendingAnalysis();
+            activeAnalysisCancellation?.Cancel();
+            statusLabel.text = "已切換來源，請先擷取新畫面。";
+            ClearAnalysis();
+            AnalysisSourceChanged?.Invoke();
+        }
+
+        void ClearAnalysis()
+        {
+            LatestResult = null;
+            summaryLabel.text = "尚無分析結果。";
+            detailsLabel.text = string.Empty;
+            rawJsonLabel.text = string.Empty;
+        }
+
+        async Task AnalyzeFrameAsync(ScreenCaptureFrame frame, CancellationToken lifetimeToken)
+        {
+            using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetimeToken);
+            activeAnalysisCancellation = requestCancellation;
+            CancellationToken cancellationToken = requestCancellation.Token;
             analysisInProgress = true;
+            // 失敗的請求也計入間隔，避免後端離線時連續重送。
+            lastAnalysisTime = Time.unscaledTime;
             analyzeButton.interactable = false;
             statusLabel.text = "正在壓縮畫面…";
             try
             {
+                AnalysisStarted?.Invoke();
                 byte[] jpeg = VisionFrameEncoder.EncodeJpeg(frame,
                     settings.maximumImageDimension, settings.jpegQuality);
                 statusLabel.text = "正在分析 JPEG（" + (jpeg.Length / 1024f).ToString("0") + " KB）…";
@@ -177,25 +216,42 @@ namespace LTC.DesktopAssistant.AI
             }
             catch (OperationCanceledException)
             {
-                statusLabel.text = "分析已取消。";
+                // 來源切換與場景卸載各自處理介面，不讓舊請求覆蓋狀態。
+                if (this != null && !cancellationToken.IsCancellationRequested)
+                    statusLabel.text = "分析已取消。";
             }
             catch (Exception exception)
             {
+                if (this == null || cancellationToken.IsCancellationRequested) return;
                 Debug.LogException(exception, this);
                 statusLabel.text = "分析失敗：" + exception.Message;
+                AnalysisFailed?.Invoke(exception.Message);
             }
             finally
             {
+                activeAnalysisCancellation = null;
                 analysisInProgress = false;
-                analyzeButton.interactable = true;
+                if (this != null && !lifetimeToken.IsCancellationRequested)
+                {
+                    analyzeButton.interactable = true;
+                    // 分析期間收到新影格時，結束後補跑最新一張，並沿用原本的冷卻。
+                    if (automaticAnalysis && latestFrame != null && latestFrame != frame)
+                        AnalyzeLatest();
+                }
             }
         }
 
         void SchedulePendingAnalysis(float delay)
         {
-            if (!automaticAnalysis) return;
-            if (pendingAnalysisRoutine != null) StopCoroutine(pendingAnalysisRoutine);
+            if (!automaticAnalysis || pendingAnalysisRoutine != null) return;
             pendingAnalysisRoutine = StartCoroutine(PendingAnalysis(delay));
+        }
+
+        void CancelPendingAnalysis()
+        {
+            if (pendingAnalysisRoutine == null) return;
+            StopCoroutine(pendingAnalysisRoutine);
+            pendingAnalysisRoutine = null;
         }
 
         IEnumerator PendingAnalysis(float delay)
@@ -207,10 +263,10 @@ namespace LTC.DesktopAssistant.AI
 
         void RebuildService()
         {
-            analysisService = settings.useMockService
+            analysisService = useMockService
                 ? new MockVisionAnalysisService()
                 : new BackendVisionAnalysisService(settings);
-            serviceModeLabel.text = settings.useMockService
+            serviceModeLabel.text = useMockService
                 ? "服務：本機 Mock JSON"
                 : "服務：安全後端代理";
         }

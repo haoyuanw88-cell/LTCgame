@@ -98,6 +98,7 @@ namespace LTC.DesktopAssistant.AI
         public string imageMediaType = "image/jpeg";
         public string imageBase64;
         public string language = "zh-TW";
+        public string question;
     }
 
     [Serializable]

@@ -41,17 +41,32 @@ namespace LTC.DesktopAssistant.Capture
         Coroutine automaticCaptureRoutine;
         Texture2D previewTexture;
         int selectedTargetIndex;
+        int sourceRevision;
         int capturedCount;
         int changedCount;
         int skippedCount;
         bool captureInProgress;
 
         public bool AutomaticCaptureEnabled => automaticCaptureRoutine != null;
+        public string SelectedSourceName => targets.Count == 0 ? "尚無擷取來源" : targets[selectedTargetIndex].DisplayName;
 
         /// <summary>
         /// 只有通過畫面變化檢查的影格才會觸發，第三階段由此接收分析素材。
         /// </summary>
         public event Action<ScreenCaptureFrame> FrameChanged;
+        public event Action SourceChanged;
+
+        // 快捷提問針對送出當下擷取來源，不受定時分析的重複影格門檻影響。
+        public async Task<ScreenCaptureFrame> CaptureForQuestionAsync(CancellationToken token)
+        {
+            if (captureService == null || !captureService.IsSupported || targets.Count == 0)
+                throw new InvalidOperationException("沒有可擷取的遊戲視窗。");
+            int revision = sourceRevision;
+            var frame = await captureService.CaptureAsync(targets[selectedTargetIndex], token);
+            token.ThrowIfCancellationRequested();
+            if (revision != sourceRevision) throw new OperationCanceledException();
+            return frame;
+        }
 
         void Awake()
         {
@@ -106,6 +121,7 @@ namespace LTC.DesktopAssistant.Capture
         public void RefreshTargets()
         {
             long selectedHandle = targets.Count == 0 ? 0 : targets[selectedTargetIndex].NativeHandle;
+            bool hadTarget = targets.Count != 0;
             CaptureTargetKind selectedKind = targets.Count == 0
                 ? CaptureTargetKind.EntireDesktop
                 : targets[selectedTargetIndex].Kind;
@@ -118,17 +134,30 @@ namespace LTC.DesktopAssistant.Capture
                     selectedTargetIndex = index;
                     break;
                 }
-            changeDetector.Reset();
+            if (hadTarget && (targets.Count == 0 ||
+                targets[selectedTargetIndex].Kind != selectedKind ||
+                targets[selectedTargetIndex].NativeHandle != selectedHandle))
+                InvalidateSource();
             UpdateSourceLabel();
             SetStatus("已找到 " + targets.Count + " 個可擷取來源。", false);
         }
 
         public void SelectNextSource()
         {
-            if (targets.Count == 0) return;
+            if (targets.Count <= 1) return;
             selectedTargetIndex = (selectedTargetIndex + 1) % targets.Count;
-            changeDetector.Reset();
+            InvalidateSource();
             UpdateSourceLabel();
+            SetStatus("已切換來源，等待擷取新畫面。", false);
+        }
+
+        // 切換來源時清掉舊預覽，讓進行中的擷取與分析結果失效。
+        void InvalidateSource()
+        {
+            sourceRevision++;
+            changeDetector.Reset();
+            previewImage.texture = null;
+            SourceChanged?.Invoke();
         }
 
         public void CaptureNow()
@@ -172,12 +201,14 @@ namespace LTC.DesktopAssistant.Capture
         {
             if (captureInProgress || targets.Count == 0) return;
             captureInProgress = true;
+            int revision = sourceRevision;
             SetStatus("正在擷取…", false);
             try
             {
                 CaptureTarget target = targets[selectedTargetIndex];
                 ScreenCaptureFrame frame = await captureService.CaptureAsync(target, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
+                if (revision != sourceRevision) return;
                 capturedCount++;
                 bool changed = changeDetector.HasChanged(frame, changeThreshold);
                 if (!changed)
@@ -198,10 +229,12 @@ namespace LTC.DesktopAssistant.Capture
             }
             catch (OperationCanceledException)
             {
-                SetStatus("擷取已取消。", false);
+                if (this != null && revision == sourceRevision)
+                    SetStatus("擷取已取消。", false);
             }
             catch (Exception exception)
             {
+                if (this == null || revision != sourceRevision) return;
                 Debug.LogException(exception, this);
                 SetStatus("擷取失敗：" + exception.Message, true);
             }

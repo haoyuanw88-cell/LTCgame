@@ -31,7 +31,7 @@ namespace LTC.DesktopAssistant
         void Start()
         {
             if (settings == null || petCatalog == null || characterView == null ||
-                stateMenu == null)
+                stateMenu == null || dragHandler == null)
             {
                 Debug.LogError("桌面 AI 助理的 Inspector 參考尚未完整設定。", this);
                 enabled = false;
@@ -47,6 +47,8 @@ namespace LTC.DesktopAssistant
             SelectPet(initialPet);
 
             SetState(AssistantState.Idle);
+            stateMenu.Initialize(this, characterView);
+            dragHandler.KeepOnScreen();
         }
 
         void OnDestroy()
@@ -68,7 +70,6 @@ namespace LTC.DesktopAssistant
         {
             SetState(AssistantState.Idle);
             characterView.HideBubble();
-            stateMenu.Close();
         }
 
         public void SetTalkingState()
@@ -88,9 +89,17 @@ namespace LTC.DesktopAssistant
         /// <summary>供主動提醒模組顯示訊息；只改變助理視覺，不會操作其他程式。</summary>
         public void ShowReminderMessage(string message)
         {
+            stateMenu.RecordReminder(message);
             SetState(AssistantState.Reminder);
-            characterView.ShowBubble(message, settings.bubbleDuration);
+            if (stateMenu.CanShowReminderBubble)
+                characterView.ShowBubble(message, settings.bubbleDuration);
             ScheduleReturnToIdle();
+        }
+
+        public void SetWorking(bool working)
+        {
+            if (working || CurrentState == AssistantState.Thinking)
+                SetState(working ? AssistantState.Thinking : AssistantState.Idle);
         }
 
         void SelectPet(LTCPetDefinition pet)
@@ -99,6 +108,15 @@ namespace LTC.DesktopAssistant
             selectedPet = pet;
             characterView.SetPet(pet, petCatalog.GetIdleSprite(pet), petCatalog.GetAnimationFrames(pet));
             AssistantPreferences.SelectedPetId = pet.id;
+        }
+
+        /// <summary>只在玩家已擁有的寵物中循環切換。</summary>
+        public void SelectNextOwnedPet()
+        {
+            availablePets = petCatalog.GetAvailablePets(settings.fallbackPetId);
+            if (availablePets.Count == 0) return;
+            int selected = availablePets.ToList().FindIndex(pet => pet.id == selectedPet?.id);
+            SelectPet(availablePets[(selected + 1) % availablePets.Count]);
         }
 
         void SetState(AssistantState state)
@@ -123,7 +141,6 @@ namespace LTC.DesktopAssistant
             returnToIdleRoutine = null;
             characterView.SetState(AssistantState.Idle);
             characterView.HideBubble();
-            stateMenu.Close();
         }
     }
 }

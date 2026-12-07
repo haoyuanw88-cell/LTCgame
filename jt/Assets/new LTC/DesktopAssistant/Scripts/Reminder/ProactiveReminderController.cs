@@ -93,6 +93,9 @@ namespace LTC.DesktopAssistant.Reminders
             DetectedGameEvent bestEvent = null;
             foreach (DetectedGameEvent candidate in result.events)
                 if (candidate != null && candidate.confidence >= settings.minimumEventConfidence &&
+                    !string.IsNullOrWhiteSpace(candidate.type) &&
+                    !string.IsNullOrWhiteSpace(candidate.description) &&
+                    !string.IsNullOrWhiteSpace(candidate.evidence) &&
                     (bestEvent == null || candidate.confidence > bestEvent.confidence))
                     bestEvent = candidate;
 
@@ -102,8 +105,10 @@ namespace LTC.DesktopAssistant.Reminders
                 return;
             }
 
-            string key = "vision:" + NormalizeKey(bestEvent.type + ":" + bestEvent.description);
-            string advice = result.suggestedAdvice.Length > 0 ? "\n建議：" + result.suggestedAdvice[0] : string.Empty;
+            // 同一事件類型即使模型改用不同措辭，也應遵守同一提醒冷卻。
+            string key = "vision:" + NormalizeKey(bestEvent.type);
+            string advice = result.suggestedAdvice.Length > 0 && !string.IsNullOrWhiteSpace(result.suggestedAdvice[0])
+                ? "\n建議：" + result.suggestedAdvice[0] : string.Empty;
             string message = "遊戲提醒（可信度 " + Mathf.RoundToInt(bestEvent.confidence * 100f) + "%）\n" +
                              bestEvent.description + advice;
             TryShow(key, message);

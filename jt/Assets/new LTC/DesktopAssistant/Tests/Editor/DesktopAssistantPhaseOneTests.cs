@@ -186,6 +186,57 @@ namespace LTC.DesktopAssistant.Tests
             }
         }
 
+        // 使用正式的回應解析器驗證錯誤 JSON 與兩種支援的成功格式。
+        [TestCase("")]
+        [TestCase("{}")]
+        [TestCase("{")]
+        [TestCase("{\"success\":true,\"analysis\":{}}")]
+        [TestCase("{\"success\":false,\"analysis\":{\"schemaVersion\":\"1.0\",\"summary\":\"測試\",\"overallConfidence\":1,\"uncertain\":false}}")]
+        [TestCase("{\"schemaVersion\":\"99.0\",\"summary\":\"測試\",\"overallConfidence\":1,\"uncertain\":false}")]
+        public void BackendAnalysisRejectsInvalidResponses(string response)
+        {
+            var exception = Assert.Throws<System.Reflection.TargetInvocationException>(
+                () => ParseBackendResponse(response));
+            Assert.IsInstanceOf<System.InvalidOperationException>(exception.InnerException);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BackendAnalysisAcceptsValidResponses(bool wrapped)
+        {
+            const string analysis = "{\"schemaVersion\":\"1.0\",\"summary\":\"測試\",\"overallConfidence\":0,\"uncertain\":true}";
+            object result = ParseBackendResponse(wrapped ? "{\"success\":true,\"analysis\":" + analysis + "}" : analysis);
+            Assert.AreEqual("測試", result.GetType().GetField("summary").GetValue(result));
+        }
+
+        [TestCase("https://example.test/api", true)]
+        [TestCase("http://127.0.0.1:5077", true)]
+        [TestCase("http://example.test", false)]
+        [TestCase("https://user@example.test", false)]
+        [TestCase("https://example.test/?target=other", false)]
+        public void VisionBackendRequiresSecureTransport(string baseUrl, bool expected)
+        {
+            var service = System.AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("LTC.DesktopAssistant.AI.BackendVisionAnalysisService"))
+                .First(type => type != null);
+            var validator = service.GetMethod("IsSafeEndpoint",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(validator);
+            var args = new object[] { baseUrl, "/api/v1/assistant/analyze", null };
+            Assert.AreEqual(expected, validator.Invoke(null, args));
+        }
+
+        static object ParseBackendResponse(string response)
+        {
+            var service = System.AppDomain.CurrentDomain.GetAssemblies()
+                .Select(assembly => assembly.GetType("LTC.DesktopAssistant.AI.BackendVisionAnalysisService"))
+                .First(type => type != null);
+            var parser = service.GetMethod("ParseResponse",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+            Assert.IsNotNull(parser);
+            return parser.Invoke(null, new object[] { response });
+        }
+
         [Test]
         public void PhaseFourAssetsExistAndRemainOutsideBuildSettings()
         {

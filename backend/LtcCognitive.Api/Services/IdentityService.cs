@@ -99,7 +99,8 @@ public sealed class IdentityService(
         if (parts.Length != 4 || parts[0] != "v1" ||
             !long.TryParse(parts[1], out playerId) || playerId <= 0 ||
             !long.TryParse(parts[2], out var expiresUnix)) return false;
-        if (DateTimeOffset.FromUnixTimeSeconds(expiresUnix) <= timeProvider.GetUtcNow()) return false;
+        if (expiresUnix <= timeProvider.GetUtcNow().ToUnixTimeSeconds() ||
+            expiresUnix > DateTimeOffset.MaxValue.ToUnixTimeSeconds()) return false;
 
         var payload = string.Join('.', parts[0], parts[1], parts[2]);
         using var hmac = new HMACSHA256(signingKey);

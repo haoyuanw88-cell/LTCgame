@@ -17,6 +17,20 @@ builder.Services.AddOptions<IdentityOptions>()
     .Validate(x => !string.IsNullOrWhiteSpace(x.SubjectHashKeyBase64), "Identity subject hash key is required.")
     .ValidateOnStart();
 builder.Services.AddScoped<IIdentityService, IdentityService>();
+builder.Services.AddHttpClient<OpenAiVisionService>(client => client.Timeout = TimeSpan.FromSeconds(35));
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("assistant-vision", context =>
+    RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 12,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+});
 builder.Services.AddRateLimiter(options => options.AddPolicy("authentication", context =>
     RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -46,6 +60,7 @@ app.MapGet("/health", async (LtcDbContext db, CancellationToken cancellationToke
 app.MapAssessmentEndpoints();
 app.UseRateLimiter();
 app.MapIdentityEndpoints();
+app.MapAssistantEndpoints();
 app.Run();
 
 public partial class Program;

@@ -26,8 +26,8 @@ namespace LTC.DesktopAssistant
             if (AssistantPreferences.TryLoadPosition(out Vector2 position))
             {
                 dragTarget.anchoredPosition = position;
-                ClampToCanvas();
             }
+            KeepOnScreen();
         }
 
         public void Configure(RectTransform target, RectTransform bounds, Canvas ownerCanvas)
@@ -44,7 +44,7 @@ namespace LTC.DesktopAssistant
 
         public void OnBeginDrag(PointerEventData eventData)
         {
-            dragging = !IsInteractiveControl(eventData);
+            dragging = eventData.button == PointerEventData.InputButton.Left && !IsInteractiveControl(eventData);
         }
 
         public void OnDrag(PointerEventData eventData)
@@ -52,38 +52,41 @@ namespace LTC.DesktopAssistant
             if (!dragging || dragTarget == null) return;
             float scale = canvas == null ? 1f : Mathf.Max(0.01f, canvas.scaleFactor);
             dragTarget.anchoredPosition += eventData.delta / scale;
-            ClampToCanvas();
+            KeepOnScreen();
         }
 
         public void OnEndDrag(PointerEventData eventData)
         {
             if (!dragging || dragTarget == null) return;
             dragging = false;
-            ClampToCanvas();
+            KeepOnScreen();
             AssistantPreferences.SavePosition(dragTarget.anchoredPosition);
         }
 
         bool IsInteractiveControl(PointerEventData eventData)
         {
             GameObject pressed = eventData.pointerPressRaycast.gameObject;
-            return pressed != null && pressed.GetComponentInParent<Selectable>() != null;
+            var control = pressed == null ? null : pressed.GetComponentInParent<Selectable>();
+            return control != null && control.gameObject.name != "CharacterImage";
         }
 
-        void ClampToCanvas()
+        public void KeepOnScreen()
         {
             if (dragTarget == null || canvasRect == null) return;
             Rect bounds = canvasRect.rect;
             Rect target = dragTarget.rect;
             Vector2 pivot = dragTarget.pivot;
 
-            float minX = bounds.xMin + margin + target.width * pivot.x;
-            float maxX = bounds.xMax - margin - target.width * (1f - pivot.x);
-            float minY = bounds.yMin + margin + target.height * pivot.y;
-            float maxY = bounds.yMax - margin - target.height * (1f - pivot.y);
+            float width = target.width * dragTarget.localScale.x;
+            float height = target.height * dragTarget.localScale.y;
+            float minX = bounds.xMin + margin + width * pivot.x;
+            float maxX = bounds.xMax - margin - width * (1f - pivot.x);
+            float minY = bounds.yMin + margin + height * pivot.y;
+            float maxY = bounds.yMax - margin - height * (1f - pivot.y);
 
             Vector2 localPosition = dragTarget.localPosition;
             localPosition.x = minX > maxX ? 0f : Mathf.Clamp(localPosition.x, minX, maxX);
-            localPosition.y = minY > maxY ? 0f : Mathf.Clamp(localPosition.y, minY, maxY);
+            localPosition.y = minY > maxY ? minY : Mathf.Clamp(localPosition.y, minY, maxY);
             dragTarget.localPosition = localPosition;
         }
     }
