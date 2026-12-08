@@ -10,7 +10,8 @@ type FriendQuery struct { Name string `query:"name"` }
 type FriendEntry struct { ID string; Name string; Avatar string; Status string }
 type FriendDirectory struct { Players []FriendEntry }
 type FriendAction struct { ID string; Action string }
-type FriendSummary struct { Completed int; ActiveDays int }
+type FriendSummary struct { Completed int; ActiveDays int; Week []FriendDay }
+type FriendDay struct { Date string; Count int }
 
 //encore:api auth method=GET path=/api/v1/friends
 func FindFriends(ctx context.Context,p *FriendQuery)(*FriendDirectory,error){
@@ -35,5 +36,7 @@ func ChangeFriend(ctx context.Context,p *FriendAction) error {
 //encore:api auth method=GET path=/api/v1/friends/:id/statistics
 func FriendStatistics(ctx context.Context,id string)(*FriendSummary,error){
  me,e:=currentPlayerID();if e!=nil{return nil,e};var allowed bool;var out FriendSummary
- e=db.QueryRow(ctx,`WITH permitted AS (SELECT 1 FROM player_friendship WHERE accepted AND ((sender=$1 AND recipient=$2) OR (sender=$2 AND recipient=$1))) SELECT EXISTS(SELECT FROM permitted),count(*),count(distinct done_dt) FROM game_session WHERE EXISTS(SELECT FROM permitted) AND p_id=$2 AND done_dt BETWEEN current_date-29 AND current_date`,me,id).Scan(&allowed,&out.Completed,&out.ActiveDays);if e!=nil{return nil,e};if !allowed{return nil,&errs.Error{Code:errs.PermissionDenied,Message:"僅限已接受邀請的好友"}};return &out,nil
+ e=db.QueryRow(ctx,`WITH permitted AS (SELECT 1 FROM player_friendship WHERE accepted AND ((sender=$1 AND recipient=$2) OR (sender=$2 AND recipient=$1))) SELECT EXISTS(SELECT FROM permitted),count(*),count(distinct done_dt) FROM game_session WHERE EXISTS(SELECT FROM permitted) AND p_id=$2 AND done_dt BETWEEN current_date-29 AND current_date`,me,id).Scan(&allowed,&out.Completed,&out.ActiveDays);if e!=nil{return nil,e};if !allowed{return nil,&errs.Error{Code:errs.PermissionDenied,Message:"僅限已接受邀請的好友"}}
+ rows,e:=db.Query(ctx,`WITH days AS (SELECT current_date-i AS day FROM generate_series(0,6) i) SELECT to_char(day,'MM/DD'),count(s.s_id) FROM days LEFT JOIN game_session s ON s.p_id=$2 AND s.done_dt=day WHERE EXISTS (SELECT 1 FROM player_friendship WHERE accepted AND ((sender=$1 AND recipient=$2) OR (sender=$2 AND recipient=$1))) GROUP BY day ORDER BY day`,me,id)
+ if e!=nil{return nil,e};defer rows.Close();for rows.Next(){var d FriendDay;if e=rows.Scan(&d.Date,&d.Count);e!=nil{return nil,e};out.Week=append(out.Week,d)};if e=rows.Err();e!=nil{return nil,e};if len(out.Week)!=7{return nil,&errs.Error{Code:errs.PermissionDenied,Message:"好友狀態已變更"}};return &out,nil
 }
