@@ -3,6 +3,7 @@ package analytics
 import (
  "context"
  "strings"
+ "time"
  "encore.dev/beta/errs"
 )
 
@@ -12,6 +13,15 @@ type FriendDirectory struct { Players []FriendEntry }
 type FriendAction struct { ID string; Action string }
 type FriendSummary struct { Completed int; ActiveDays int; Week []FriendDay }
 type FriendDay struct { Date string; Count int }
+
+type FriendTrend struct { Start string; End string; Points []PlayerTrendPoint }
+//encore:api auth method=GET path=/api/v1/friends/:id/trend
+func GetFriendTrend(ctx context.Context,id string,p *PlayerStatisticsParams)(*FriendTrend,error){
+ me,e:=currentPlayerID();if e!=nil{return nil,e}
+ days,game,e:=statisticsFilter(p);if e!=nil{return nil,e};if game==""{return nil,invalidArgument("請選擇遊戲")}
+ check:=func()error{var ok bool;e:=db.QueryRow(ctx,`SELECT EXISTS(SELECT FROM player_friendship WHERE accepted AND ((sender=$1 AND recipient=$2) OR (sender=$2 AND recipient=$1)))`,me,id).Scan(&ok);if e!=nil{return e};if !ok{return &errs.Error{Code:errs.PermissionDenied,Message:"僅限好友"}};return nil}
+ if e=check();e!=nil{return nil,e};r,e:=loadPlayerStatistics(ctx,id,days,game,time.Now().UTC());if e!=nil{return nil,e};if e=check();e!=nil{return nil,e};return &FriendTrend{r.StartDate,r.EndDate,r.Trend},nil
+}
 
 //encore:api auth method=GET path=/api/v1/friends
 func FindFriends(ctx context.Context,p *FriendQuery)(*FriendDirectory,error){
