@@ -1691,7 +1691,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &384835738
 RectTransform:
   m_ObjectHideFlags: 0
@@ -2029,17 +2029,9 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
-    - target: {fileID: 98011298128327490, guid: 9e68a71d7a572a04ea000f60d9b1549b, type: 3}
-      propertyPath: m_TextStyleHashCode
-      value: -1183493901
-      objectReference: {fileID: 0}
     - target: {fileID: 1232073927276891959, guid: 9e68a71d7a572a04ea000f60d9b1549b, type: 3}
       propertyPath: m_Name
       value: DesktopAssistantFinal
-      objectReference: {fileID: 0}
-    - target: {fileID: 4236899633600557960, guid: 9e68a71d7a572a04ea000f60d9b1549b, type: 3}
-      propertyPath: m_TextStyleHashCode
-      value: -1183493901
       objectReference: {fileID: 0}
     - target: {fileID: 4860861898994237237, guid: 9e68a71d7a572a04ea000f60d9b1549b, type: 3}
       propertyPath: m_LocalPosition.x
@@ -2082,10 +2074,6 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 5434629055450024074, guid: 9e68a71d7a572a04ea000f60d9b1549b, type: 3}
-      propertyPath: m_TextStyleHashCode
-      value: -1183493901
-      objectReference: {fileID: 0}
-    - target: {fileID: 7108076312194833917, guid: 9e68a71d7a572a04ea000f60d9b1549b, type: 3}
       propertyPath: m_TextStyleHashCode
       value: -1183493901
       objectReference: {fileID: 0}

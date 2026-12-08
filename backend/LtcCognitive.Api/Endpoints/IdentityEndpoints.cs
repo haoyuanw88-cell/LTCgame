@@ -10,7 +10,20 @@ public static class IdentityEndpoints
         var group = app.MapGroup("/api/v2/auth").WithTags("Identity").RequireRateLimiting("authentication");
         group.MapPost("/guest", async (GuestSignInRequest request, IIdentityService identity, CancellationToken ct) =>
         {
-            try { return Results.Ok(await identity.SignInGuestAsync(request, ct)); }
+            try
+            {
+                var session = await identity.SignInGuestAsync(request, ct);
+                // Unity 使用六位數的公開玩家 ID，資料庫與 Token 繼續使用整數主鍵。
+                return Results.Ok(new
+                {
+                    playerId = FormattableString.Invariant($"P{session.PlayerId:D6}"),
+                    session.PlayerCode,
+                    session.DisplayName,
+                    session.AccessToken,
+                    session.ExpiresAtUtc,
+                    session.IsNewPlayer
+                });
+            }
             catch (ArgumentException exception)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["installationUid"] = [exception.Message] });

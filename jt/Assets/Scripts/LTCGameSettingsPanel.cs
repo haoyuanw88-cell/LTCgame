@@ -1,6 +1,7 @@
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using LTC.DesktopAssistant;
 
 /// <summary>Adds a settings page without rebuilding the authored catalog UI.</summary>
 public sealed class LTCGameSettingsPanel : MonoBehaviour
@@ -19,6 +20,12 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private Button confirmResetButton;
     private Button cancelResetButton;
     private GameObject resetConfirmation;
+    private GameObject petSettingsPage;
+    private TMP_Text petNameLabel;
+    private TMP_Text petVoiceLabel;
+    private TMP_Text petMotionLabel;
+    private TMP_Text petMiniLabel;
+    private TMP_Text petSizeLabel;
     private Slider musicSlider;
     private Slider effectsSlider;
     private TMP_Text musicPercentage;
@@ -128,6 +135,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void Open()
     {
         resetConfirmation.SetActive(false);
+        petSettingsPage.SetActive(false);
         RefreshSetting();
         LTCLocalizedText.Set(savedLabel, "變更後自動儲存，下次開啟遊戲也會保留。");
         page.transform.SetAsLastSibling();
@@ -138,6 +146,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void Close()
     {
         resetConfirmation.SetActive(false);
+        petSettingsPage.SetActive(false);
         page.SetActive(false);
         if (pauseControls != null) pauseControls.SetActive(true);
     }
@@ -205,8 +214,8 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
             else DestroyImmediate(description.gameObject);
         }
         Place((RectTransform)card.Find("標題"), .06f, .80f, .94f, .97f);
-        Place((RectTransform)card.Find("教學標題"), .08f, .51f, .65f, .64f);
-        Place((RectTransform)card.Find("遊戲教學開關"), .70f, .51f, .92f, .64f);
+        Place((RectTransform)card.Find("教學標題"), .08f, .53f, .65f, .64f);
+        Place((RectTransform)card.Find("遊戲教學開關"), .70f, .53f, .92f, .64f);
         var language = card.Find("語言按鈕");
         if (language == null)
         {
@@ -239,16 +248,78 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
             unlockLevelsToggle = unlockSwitch.GetComponent<Toggle>();
             unlockLevelsState = unlockSwitch.Find("狀態").GetComponent<TMP_Text>();
         }
-        Place((RectTransform)card.Find("解鎖關卡標題"), .08f, .36f, .65f, .49f);
-        Place((RectTransform)unlockLevelsToggle.transform, .70f, .36f, .92f, .49f);
-        CreateVolumeRow(card, "背景音樂", .20f);
-        CreateVolumeRow(card, "音效", .04f);
+        Place((RectTransform)card.Find("解鎖關卡標題"), .08f, .41f, .65f, .52f);
+        Place((RectTransform)unlockLevelsToggle.transform, .70f, .41f, .92f, .52f);
+        CreateVolumeRow(card, "背景音樂", .26f);
+        CreateVolumeRow(card, "音效", .14f);
         musicSlider = card.Find("背景音樂/滑桿").GetComponent<Slider>();
         effectsSlider = card.Find("音效/滑桿").GetComponent<Slider>();
         musicPercentage = card.Find("背景音樂/百分比").GetComponent<TMP_Text>();
         effectsPercentage = card.Find("音效/百分比").GetComponent<TMP_Text>();
         EnsureResetControls();
+        if (Application.isPlaying) EnsurePetSettings(card);
         RefreshVolumes();
+    }
+
+    // 主選單與遊戲暫停共用這一頁，設定會同步到遊戲中的寵物助理。
+    private void EnsurePetSettings(Transform card)
+    {
+        if (petSettingsPage != null) return;
+        Text(card, "寵物助理標題", "寵物助理", 32, .08f, .025f, .65f, .14f, TextAlignmentOptions.Left, true);
+        PetSettingsButton(card, "寵物助理設定", "開啟", .70f, .025f, .92f, .14f, () =>
+        {
+            RefreshPetSettings();
+            petSettingsPage.transform.SetAsLastSibling();
+            petSettingsPage.SetActive(true);
+        });
+
+        petSettingsPage = Panel(page.transform, "寵物助理設定頁", cream, 0, 0, 1, 1);
+        var petCard = Panel(petSettingsPage.transform, "寵物助理設定內容", cream, .09f, .23f, .91f, .86f).transform;
+        Text(petCard, "標題", "寵物助理設定", 42, .06f, .80f, .94f, .97f, TextAlignmentOptions.Center, true);
+        petNameLabel = PetSettingsRow(petCard, "助理寵物", .66f, AssistantPreferences.SelectNextOwnedPet);
+        petVoiceLabel = PetSettingsRow(petCard, "語音語言", .53f,
+            () => AssistantPreferences.TaigiVoice = !AssistantPreferences.TaigiVoice);
+        petMiniLabel = PetSettingsRow(petCard, "簡約模式", .40f,
+            () => AssistantPreferences.Mini = !AssistantPreferences.Mini);
+        petMotionLabel = PetSettingsRow(petCard, "減少動態", .27f,
+            () => AssistantPreferences.ReduceMotion = !AssistantPreferences.ReduceMotion);
+        Text(petCard, "大小標題", "寵物大小", 32, .08f, .12f, .42f, .23f, TextAlignmentOptions.Left, true);
+        PetSettingsButton(petCard, "縮小", "縮小", .43f, .12f, .57f, .23f,
+            () => AdjustPetScale(-.1f));
+        petSizeLabel = Text(petCard, "大小", "", 30, .58f, .12f, .76f, .23f, TextAlignmentOptions.Center, true);
+        PetSettingsButton(petCard, "放大", "放大", .78f, .12f, .92f, .23f,
+            () => AdjustPetScale(.1f));
+        PetSettingsButton(petSettingsPage.transform, "返回設定", "返回設定", .35f, .045f, .65f, .14f,
+            () => petSettingsPage.SetActive(false));
+        petSettingsPage.SetActive(false);
+    }
+
+    private TMP_Text PetSettingsRow(Transform card, string title, float bottom, UnityEngine.Events.UnityAction onClick)
+    {
+        Text(card, title + "標題", title, 32, .08f, bottom, .65f, bottom + .11f, TextAlignmentOptions.Left, true);
+        return PetSettingsButton(card, title + "按鈕", "", .70f, bottom, .92f, bottom + .11f, onClick);
+    }
+
+    private TMP_Text PetSettingsButton(Transform parent, string name, string title, float x, float y, float right,
+        float top, UnityEngine.Events.UnityAction onClick)
+    {
+        var item = Panel(parent, name, new Color(.80f, .89f, .82f), x, y, right, top);
+        var button = item.AddComponent<Button>();
+        button.targetGraphic = item.GetComponent<Image>();
+        button.onClick.AddListener(() => { onClick(); RefreshPetSettings(); });
+        return Text(item.transform, "文字", title, 30, .04f, .04f, .96f, .96f, TextAlignmentOptions.Center, true);
+    }
+
+    private static void AdjustPetScale(float step)
+        => AssistantPreferences.PetScale += step;
+
+    private void RefreshPetSettings()
+    {
+        LTCLocalizedText.Set(petNameLabel, AssistantPreferences.GetSelectedPetDisplayName("預設寵物"));
+        LTCLocalizedText.Set(petVoiceLabel, AssistantPreferences.TaigiVoice ? "台語" : "自動");
+        LTCLocalizedText.Set(petMotionLabel, AssistantPreferences.ReduceMotion ? "開啟" : "關閉");
+        LTCLocalizedText.Set(petMiniLabel, AssistantPreferences.Mini ? "開啟" : "關閉");
+        petSizeLabel.text = Mathf.RoundToInt(AssistantPreferences.PetScale * 100) + "%";
     }
 
     private void EnsureResetControls()
@@ -323,13 +394,13 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         var existing = card.Find(name);
         if (existing != null)
         {
-            Place((RectTransform)existing, .08f, bottom, .94f, bottom + .14f);
+            Place((RectTransform)existing, .08f, bottom, .94f, bottom + .115f);
             return;
         }
         var rowObject = new GameObject(name, typeof(RectTransform));
         rowObject.transform.SetParent(card, false);
         var row = rowObject.GetComponent<RectTransform>();
-        Place(row, .08f, bottom, .94f, bottom + .14f);
+        Place(row, .08f, bottom, .94f, bottom + .115f);
         Text(row, "標籤", name, 32, 0, 0, .26f, 1, TextAlignmentOptions.Left, true);
         Text(row, "百分比", "", 30, .85f, 0, 1, 1, TextAlignmentOptions.Right, true);
         var track = Panel(row, "滑桿", Color.clear, .28f, 0, .82f, 1);

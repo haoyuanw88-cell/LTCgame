@@ -7,6 +7,7 @@ namespace LtcCognitive.Api.Endpoints;
 public static class AssistantEndpoints
 {
     const int MaxImageBytes = 2 * 1024 * 1024;
+    const int MaxAudioBytes = 1024 * 1024;
     const int MaxBase64Length = ((MaxImageBytes + 2) / 3) * 4;
 
     public sealed record VisionRequest(string? SchemaVersion, string? ImageMediaType, string? ImageBase64, string? Question);
@@ -17,7 +18,39 @@ public static class AssistantEndpoints
             .WithTags("Assistant")
             .WithMetadata(new RequestSizeLimitAttribute(MaxBase64Length + 4096))
             .RequireRateLimiting("assistant-vision");
+        app.MapPost("/api/v1/assistant/transcribe", TranscribeAsync)
+            .WithTags("Assistant")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxAudioBytes))
+            .RequireRateLimiting("assistant-vision");
+        app.MapPost("/api/v1/assistant/transcribe/taigi", TranscribeTaigiAsync)
+            .WithTags("Assistant")
+            .WithMetadata(new RequestSizeLimitAttribute(MaxAudioBytes))
+            .RequireRateLimiting("assistant-vision");
         return app;
+    }
+
+    static Task<IResult> TranscribeAsync(HttpRequest request, IIdentityService identity,
+        OpenAiVisionService vision, CancellationToken ct) => ReadTranscriptionAsync(request, identity, vision, false, ct);
+
+    static Task<IResult> TranscribeTaigiAsync(HttpRequest request, IIdentityService identity,
+        OpenAiVisionService vision, CancellationToken ct) => ReadTranscriptionAsync(request, identity, vision, true, ct);
+
+    static async Task<IResult> ReadTranscriptionAsync(HttpRequest request, IIdentityService identity,
+        OpenAiVisionService vision, bool useTaigi, CancellationToken ct)
+    {
+        if (await identity.AuthenticateAsync(request.Headers.Authorization, ct) is null)
+            return Error(401, "請先登入玩家帳號，再使用語音輸入。");
+        if (!string.Equals(request.ContentType, "audio/wav", StringComparison.OrdinalIgnoreCase))
+            return Error(415, "語音資料必須是 WAV。");
+        if (request.ContentLength is null or <= 44 or > MaxAudioBytes)
+            return Error(400, "錄音空白或超過大小限制。");
+        var wav = new byte[(int)request.ContentLength.Value];
+        try { await request.Body.ReadExactlyAsync(wav, ct); }
+        catch (IOException) { return Error(400, "錄音資料不完整。"); }
+        if (!wav.AsSpan(0, 4).SequenceEqual("RIFF"u8) || !wav.AsSpan(8, 4).SequenceEqual("WAVE"u8))
+            return Error(400, "無法讀取 WAV 錄音。");
+        try { return Results.Ok(new { transcript = await vision.TranscribeAsync(wav, useTaigi, ct) }); }
+        catch (VisionAnalysisException e) { return Error(e.StatusCode, e.Message); }
     }
 
     static async Task<IResult> AnalyzeAsync(HttpRequest request, IIdentityService identity,
@@ -27,7 +60,7 @@ public static class AssistantEndpoints
             return Error(401, "請先登入玩家帳號，再使用畫面分析。");
 
         if (!vision.IsConfigured)
-            return Error(503, "後端尚未設定 OpenAI API 金鑰。");
+            return Error(503, "後端尚未設定 Gemini 或 OpenAI 的 API 金鑰。");
 
         if (request.ContentLength > MaxBase64Length + 4096)
             return Error(413, "畫面資料超過大小限制。");

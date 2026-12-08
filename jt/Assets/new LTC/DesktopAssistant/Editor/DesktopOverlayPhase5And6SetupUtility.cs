@@ -22,7 +22,6 @@ public static class DesktopOverlayPhase5And6SetupUtility
     const string Root5 = "Assets/new LTC/DesktopAssistant/Phase5";
     const string Root6 = "Assets/new LTC/DesktopAssistant/Phase6";
     const string SourceScene = "Assets/new LTC/DesktopAssistant/Phase4/Scenes/ProactiveReminderPhase4Demo.unity";
-    const string Phase5Scene = Root5 + "/Scenes/DesktopOverlayPhase5Demo.unity";
     const string Phase6Scene = Root6 + "/Scenes/DesktopAssistantFinal.unity";
     const string OverlaySettingsPath = Root5 + "/Config/DesktopOverlaySettings.asset";
     const string AssistantPrefabPath = "Assets/new LTC/DesktopAssistant/Resources/DesktopAssistant.prefab";
@@ -35,12 +34,11 @@ public static class DesktopOverlayPhase5And6SetupUtility
     static readonly Color Orange = new Color32(246, 149, 61, 255);
     static readonly Color Ink = new Color32(54, 58, 51, 255);
 
-    [MenuItem("Tools/LTC/桌面 AI 助理/建立第五階段透明桌面 Demo")]
-    public static void BuildPhaseFive()
+    // 直接在第四階段場景的副本上配置最終版所需的透明桌面模組。
+    private static Scene CreateOverlayScene()
     {
         EnsureFolder(Root5);
         EnsureFolder(Root5 + "/Config");
-        EnsureFolder(Root5 + "/Scenes");
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SourceScene) == null)
             throw new FileNotFoundException("找不到第四階段場景。", SourceScene);
 
@@ -58,6 +56,7 @@ public static class DesktopOverlayPhase5And6SetupUtility
         camera.backgroundColor = Color.clear;
 
         HideDevelopmentPanel("CapturePanel");
+        HideDevelopmentPanel("HorizontalTestScroll");
         HideDevelopmentPanel("VisionAnalysisPanel");
         HideDevelopmentPanel("ReminderPolicyPanel");
         HideDevelopmentPanel("ActiveReminderPanel");
@@ -83,11 +82,7 @@ public static class DesktopOverlayPhase5And6SetupUtility
         AssistantReminderBridge bridge = host.AddComponent<AssistantReminderBridge>();
         bridge.Configure(reminder, assistant);
 
-        EditorSceneManager.SaveScene(scene, Phase5Scene);
-        AssetDatabase.SaveAssets();
-        AssetDatabase.Refresh();
-        Selection.activeObject = AssetDatabase.LoadAssetAtPath<SceneAsset>(Phase5Scene);
-        Debug.Log("已建立第五階段透明桌面 Demo：" + Phase5Scene);
+        return scene;
     }
 
     [MenuItem("Tools/LTC/桌面 AI 助理/建立第六階段最終桌面版")]
@@ -95,8 +90,7 @@ public static class DesktopOverlayPhase5And6SetupUtility
     {
         EnsureFolder(Root6);
         EnsureFolder(Root6 + "/Scenes");
-        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(Phase5Scene) == null) BuildPhaseFive();
-        Scene scene = EditorSceneManager.OpenScene(Phase5Scene, OpenSceneMode.Single);
+        Scene scene = CreateOverlayScene();
         TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
         DesktopOverlaySettings settings = AssetDatabase.LoadAssetAtPath<DesktopOverlaySettings>(OverlaySettingsPath);
         if (font == null || settings == null) throw new MissingReferenceException("最終版缺少字型或設定檔。");

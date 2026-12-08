@@ -30,7 +30,7 @@ public static class ProactiveReminderPhase4SetupUtility
         TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
         if (font == null) throw new FileNotFoundException("找不到中文 TMP 字型。", FontPath);
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SourceScenePath) == null)
-            throw new FileNotFoundException("請先建立第三階段 Demo。", SourceScenePath);
+            VisionAnalysisPhase3SetupUtility.BuildPhaseThreeDemo();
 
         ProactiveReminderSettings settings =
             AssetDatabase.LoadAssetAtPath<ProactiveReminderSettings>(SettingsPath);

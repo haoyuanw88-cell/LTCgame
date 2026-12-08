@@ -33,7 +33,7 @@ public static class VisionAnalysisPhase3SetupUtility
         TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontPath);
         if (font == null) throw new FileNotFoundException("找不到中文 TMP 字型。", FontPath);
         if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SourceScenePath) == null)
-            throw new FileNotFoundException("請先建立第二階段擷取 Demo。", SourceScenePath);
+            DesktopCapturePhase2SetupUtility.BuildPhaseTwoDemo();
 
         VisionAnalysisSettings settings = AssetDatabase.LoadAssetAtPath<VisionAnalysisSettings>(SettingsPath);
         if (settings == null)

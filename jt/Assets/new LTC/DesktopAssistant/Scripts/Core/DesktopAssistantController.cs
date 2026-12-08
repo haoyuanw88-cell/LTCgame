@@ -45,6 +45,7 @@ namespace LTC.DesktopAssistant
             LTCPetDefinition initialPet = availablePets.FirstOrDefault(pet => pet.id == savedPet)
                 ?? availablePets.FirstOrDefault();
             SelectPet(initialPet);
+            AssistantPreferences.SelectedPetChanged += ApplySelectedPet;
 
             SetState(AssistantState.Idle);
             stateMenu.Initialize(this, characterView);
@@ -53,6 +54,15 @@ namespace LTC.DesktopAssistant
 
         void OnDestroy()
         {
+            AssistantPreferences.SelectedPetChanged -= ApplySelectedPet;
+        }
+
+        // 主選單或暫停設定選擇新寵物時，立即更新遊戲內角色。
+        void ApplySelectedPet(string id)
+        {
+            if (selectedPet?.id == id) return;
+            var pet = petCatalog.GetAvailablePets(settings.fallbackPetId).FirstOrDefault(item => item.id == id);
+            SelectPet(pet);
         }
 
         public void Configure(AssistantSettings assistantSettings, PetCatalogAdapter catalog,
@@ -66,30 +76,9 @@ namespace LTC.DesktopAssistant
             stateMenu = menu;
         }
 
-        public void SetIdleState()
-        {
-            SetState(AssistantState.Idle);
-            characterView.HideBubble();
-        }
-
-        public void SetTalkingState()
-        {
-            SetState(AssistantState.Talking);
-            characterView.ShowBubble("你好，我是" + CurrentPetDisplayName + "！", settings.bubbleDuration);
-            stateMenu.Close();
-            ScheduleReturnToIdle();
-        }
-
-        public void SetReminderState()
-        {
-            ShowReminderMessage("提醒測試：我只會提供建議，不會自動操作遊戲。");
-            stateMenu.Close();
-        }
-
         /// <summary>供主動提醒模組顯示訊息；只改變助理視覺，不會操作其他程式。</summary>
         public void ShowReminderMessage(string message)
         {
-            stateMenu.RecordReminder(message);
             SetState(AssistantState.Reminder);
             if (stateMenu.CanShowReminderBubble)
                 characterView.ShowBubble(message, settings.bubbleDuration);

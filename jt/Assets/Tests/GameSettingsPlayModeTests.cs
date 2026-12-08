@@ -14,10 +14,13 @@ namespace LTC.Tests
     {
         private const string Key = "LTC_GameTutorialsEnabled";
         private const string UnlockKey = "LTC_UnlockAllLevels";
+        private const string TaigiVoiceKey = "LTC_Assistant_TaigiVoice";
         private bool hadPreference;
         private int previousPreference;
         private bool hadUnlockPreference;
         private int previousUnlockPreference;
+        private bool hadTaigiVoice;
+        private int previousTaigiVoice;
         private static Type TypeOf(string name) => AppDomain.CurrentDomain.GetAssemblies()
             .Select(a => a.GetType(name)).First(t => t != null);
         private static MonoBehaviour Find(string name) => UnityEngine.Object.FindObjectsByType<MonoBehaviour>(
@@ -59,6 +62,8 @@ namespace LTC.Tests
             previousPreference = PlayerPrefs.GetInt(Key);
             hadUnlockPreference = PlayerPrefs.HasKey(UnlockKey);
             previousUnlockPreference = PlayerPrefs.GetInt(UnlockKey);
+            hadTaigiVoice = PlayerPrefs.HasKey(TaigiVoiceKey);
+            previousTaigiVoice = PlayerPrefs.GetInt(TaigiVoiceKey);
         }
 
         [TearDown]
@@ -68,6 +73,8 @@ namespace LTC.Tests
             else PlayerPrefs.DeleteKey(Key);
             if (hadUnlockPreference) PlayerPrefs.SetInt(UnlockKey, previousUnlockPreference);
             else PlayerPrefs.DeleteKey(UnlockKey);
+            if (hadTaigiVoice) PlayerPrefs.SetInt(TaigiVoiceKey, previousTaigiVoice);
+            else PlayerPrefs.DeleteKey(TaigiVoiceKey);
             PlayerPrefs.Save();
             foreach (string type in new[] { "GameController" })
                 TypeOf(type).GetField("tutorialShownThisSession", BindingFlags.NonPublic | BindingFlags.Static)
@@ -93,6 +100,15 @@ namespace LTC.Tests
             var page = root.Find("設定頁");
             Assert.IsTrue(page.gameObject.activeInHierarchy);
             Assert.AreEqual(root.childCount - 1, page.GetSiblingIndex());
+            // 從原本的遊戲設定開啟助理設定，切換語音後可返回。
+            PlayerPrefs.DeleteKey(TaigiVoiceKey);
+            page.Find("設定內容/寵物助理設定").GetComponent<Button>().onClick.Invoke();
+            var petPage = page.Find("寵物助理設定頁");
+            Assert.IsTrue(petPage.gameObject.activeInHierarchy);
+            petPage.Find("寵物助理設定內容/語音語言按鈕").GetComponent<Button>().onClick.Invoke();
+            Assert.AreEqual(1, PlayerPrefs.GetInt(TaigiVoiceKey));
+            petPage.Find("返回設定").GetComponent<Button>().onClick.Invoke();
+            Assert.IsFalse(petPage.gameObject.activeSelf);
             var toggle = page.Find("設定內容/遊戲教學開關").GetComponent<Toggle>();
             Assert.IsTrue(toggle.isOn);
             toggle.isOn = false;

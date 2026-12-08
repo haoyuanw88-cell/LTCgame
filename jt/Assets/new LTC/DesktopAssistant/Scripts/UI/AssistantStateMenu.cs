@@ -1,6 +1,5 @@
 using System;
 using System.Collections;
-using System.Collections.Generic;
 using System.Threading;
 using LTC.DesktopAssistant.AI;
 using TMPro;
@@ -10,11 +9,10 @@ using UnityEngine.UI;
 
 namespace LTC.DesktopAssistant
 {
-    /// <summary>點寵物才展開快捷提問、活動紀錄與外觀設定。</summary>
+    /// <summary>點寵物展開文字與語音輸入，並在提問面板顯示最新回覆。</summary>
     public sealed class AssistantStateMenu : MonoBehaviour
     {
         [SerializeField] GameObject menuPanel;
-        readonly List<string> history = new List<string>();
         DesktopAssistantController owner;
         AssistantCharacterView character;
         VisionAnalysisController vision;
@@ -22,19 +20,26 @@ namespace LTC.DesktopAssistant
         VisionAnalysisSettings gameVisionSettings;
         TMP_FontAsset font;
         TMP_InputField input;
-        TMP_Text statusText, historyText;
-        TMP_Text captureNotice;
-        ScrollRect activityScroll;
-        GameObject toolbar, questionPanel, historyPanel, optionsPanel;
+        TMP_Text replyText;
+        GameObject toolbar, questionPanel, optionsPanel;
         Sprite toolbarSprite;
         Texture2D toolbarTexture;
-        Button send;
+        Button send, voiceButton;
         CancellationTokenSource questionCancellation;
         bool scanning, hidden, mini;
         bool usesNativeOverlay;
-        string status = "就緒";
+        string reply = "";
         string pendingQuestion;
+        AudioClip recording;
+        string voiceDevice;
+        CancellationTokenSource voiceCancellation;
+        bool listening;
+        bool useTaigiVoice;
+        bool recordingTaigi;
+        int filledRecordingFrames;
+        float voiceDeadline;
         TextMeshProUGUI sizeLabel;
+        TMP_Text petNameLabel, motionLabel, voiceLanguageLabel;
         GameObject characterObject;
         Image anchorImage;
         float scale;
@@ -49,21 +54,22 @@ namespace LTC.DesktopAssistant
             character = view;
             characterObject = view.CharacterImage.gameObject;
             anchorImage = GetComponent<Image>();
-            var legacyLabel = menuPanel.GetComponentInChildren<TMP_Text>(true);
-            font = legacyLabel == null ? TMP_Settings.defaultFontAsset : legacyLabel.font;
-            foreach (Transform child in menuPanel.transform) child.gameObject.SetActive(false);
+            font = view.InterfaceFont != null ? view.InterfaceFont : TMP_Settings.defaultFontAsset;
             vision = FindFirstObjectByType<VisionAnalysisController>();
             desktopSettings = FindFirstObjectByType<Windows.DesktopAssistantSettingsPanel>();
 #if UNITY_STANDALONE_WIN && !UNITY_EDITOR
             usesNativeOverlay = FindFirstObjectByType<Windows.WindowsDesktopOverlayController>() != null;
 #endif
             gameVisionSettings = ScriptableObject.CreateInstance<VisionAnalysisSettings>();
-            mini = PlayerPrefs.GetInt("LTC_Assistant_Mini", 0) == 1;
-            character.ReduceMotion = PlayerPrefs.GetInt("LTC_Assistant_ReduceMotion", 0) == 1;
-            scale = Mathf.Clamp(PlayerPrefs.GetFloat("LTC_Assistant_PetScale", 1f), .65f, 1.25f);
+            mini = AssistantPreferences.Mini;
+            useTaigiVoice = AssistantPreferences.TaigiVoice;
+            character.ReduceMotion = AssistantPreferences.ReduceMotion;
+            scale = AssistantPreferences.PetScale;
             ApplyPetScale();
             character.SetBottomOffset(48f);
             BuildPanel();
+            AssistantPreferences.OptionsChanged += ApplyOptions;
+            AssistantPreferences.SelectedPetChanged += RefreshPetName;
             var anchor = (RectTransform)transform;
             anchor.sizeDelta = new Vector2(anchor.sizeDelta.x, 535f);
             if (anchorImage != null) anchorImage.raycastTarget = false;
@@ -80,6 +86,9 @@ namespace LTC.DesktopAssistant
 
         void OnDestroy()
         {
+            AssistantPreferences.OptionsChanged -= ApplyOptions;
+            AssistantPreferences.SelectedPetChanged -= RefreshPetName;
+            ReleaseDictation();
             questionCancellation?.Cancel();
             if (toolbarSprite != null) Destroy(toolbarSprite);
             if (toolbarTexture != null) Destroy(toolbarTexture);
@@ -92,9 +101,148 @@ namespace LTC.DesktopAssistant
             vision.AnalysisModeChanged -= OnModeChanged;
         }
 
+        void OnDisable() => ReleaseDictation();
+
+        // 錄音只在點擊語音按鍵後開始，轉成文字後由玩家確認送出。
+        void ToggleVoice()
+        {
+            if (questionCancellation != null || pendingQuestion != null || voiceCancellation != null) return;
+            if (listening)
+            {
+                FinishRecording();
+                return;
+            }
+            OpenPanel(questionPanel);
+            if (!useTaigiVoice && vision != null && vision.IsUsingMockService)
+            {
+                SetReply("請先在設定中開啟 AI 後端。");
+                return;
+            }
+            if (Microphone.devices.Length == 0)
+            {
+                SetReply("找不到麥克風。請接上麥克風，並確認 Windows 允許桌面應用程式存取。");
+                return;
+            }
+            input.DeactivateInputField();
+            try
+            {
+                voiceDevice = Microphone.devices[0];
+                recording = Microphone.Start(voiceDevice, false, 16, 16000);
+                if (recording == null) throw new InvalidOperationException();
+                recordingTaigi = useTaigiVoice;
+                listening = true;
+                voiceDeadline = Time.unscaledTime + 15f;
+                send.interactable = false;
+                SetReply(recordingTaigi ? "正在錄台語…再點一次停止並辨識。" : "正在錄音…再點一次停止並轉成文字。");
+            }
+            catch (Exception)
+            {
+                ReleaseDictation();
+                SetReply("無法開始錄音，請檢查麥克風權限。");
+            }
+        }
+
+        async void FinishRecording()
+        {
+            if (!listening || recording == null) return;
+            byte[] wav;
+            try
+            {
+                int frames = Microphone.GetPosition(voiceDevice);
+                if (frames <= 0 && Time.unscaledTime >= voiceDeadline)
+                    frames = filledRecordingFrames;
+                if (frames <= 0) throw new InvalidOperationException();
+                wav = EncodeVoiceWav(recording, frames);
+            }
+            catch (Exception)
+            {
+                SetReply("沒有錄到聲音，請檢查麥克風或再錄一次。");
+                return;
+            }
+            finally { ReleaseDictation(); }
+
+            using var cancellation = new CancellationTokenSource();
+            voiceCancellation = cancellation;
+            send.interactable = voiceButton.interactable = false;
+            SetReply("正在轉成文字…");
+            try
+            {
+                var service = new BackendVisionAnalysisService(gameVisionSettings);
+                string transcript = await service.TranscribeAsync(wav, recordingTaigi, cancellation.Token);
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (string.IsNullOrWhiteSpace(transcript))
+                {
+                    SetReply("沒有辨識到語音，請再試一次。");
+                    return;
+                }
+                string combined = (input.text + " " + transcript.Trim()).Trim();
+                input.text = combined.Length <= input.characterLimit ? combined : combined.Substring(0, input.characterLimit);
+                SetReply("");
+                input.ActivateInputField();
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (this != null && !cancellation.IsCancellationRequested) SetReply(error.Message);
+            }
+            finally
+            {
+                voiceCancellation = null;
+                if (this != null) send.interactable = voiceButton.interactable = questionCancellation == null;
+            }
+        }
+
+        // 編碼為單聲道 PCM16 WAV，避免把裝置的多聲道格式直接交給後端。
+        static byte[] EncodeVoiceWav(AudioClip clip, int frames)
+        {
+            var samples = new float[frames * clip.channels];
+            if (!clip.GetData(samples, 0)) throw new InvalidOperationException("無法讀取錄音。");
+            using var stream = new System.IO.MemoryStream();
+            using var writer = new System.IO.BinaryWriter(stream);
+            writer.Write(new byte[] { 82, 73, 70, 70 }); // RIFF
+            writer.Write(36 + frames * 2);
+            writer.Write(new byte[] { 87, 65, 86, 69, 102, 109, 116, 32 }); // WAVEfmt
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(clip.frequency);
+            writer.Write(clip.frequency * 2);
+            writer.Write((short)2);
+            writer.Write((short)16);
+            writer.Write(new byte[] { 100, 97, 116, 97 }); // data
+            writer.Write(frames * 2);
+            for (int i = 0; i < frames; i++)
+            {
+                float sample = 0;
+                for (int ch = 0; ch < clip.channels; ch++) sample += samples[i * clip.channels + ch];
+                writer.Write((short)Mathf.RoundToInt(Mathf.Clamp(sample / clip.channels, -1f, 1f) * 32767f));
+            }
+            return stream.ToArray();
+        }
+
+        void ReleaseDictation()
+        {
+            voiceCancellation?.Cancel();
+            listening = false;
+            if (recording != null)
+            {
+                Microphone.End(voiceDevice);
+                Destroy(recording);
+                recording = null;
+            }
+            voiceDevice = null;
+            filledRecordingFrames = 0;
+            if (send != null) send.interactable = questionCancellation == null && voiceCancellation == null;
+        }
+
         void Update()
         {
             if (owner == null) return;
+            if (listening)
+            {
+                filledRecordingFrames = Mathf.Max(filledRecordingFrames, Microphone.GetPosition(voiceDevice));
+                if (Time.unscaledTime >= voiceDeadline) FinishRecording();
+            }
             var mouse = Mouse.current;
             if (mouse != null && mouse.rightButton.wasPressedThisFrame &&
                 Contains(characterObject, mouse.position.ReadValue()))
@@ -132,8 +280,6 @@ namespace LTC.DesktopAssistant
             if (owner == null) return;
             SetHidden(false);
             menuPanel.SetActive(true);
-            statusText.text = status;
-            UpdateCaptureNotice();
         }
 
         public void Close()
@@ -147,19 +293,13 @@ namespace LTC.DesktopAssistant
         {
             hidden = value;
             characterObject.SetActive(!hidden && !mini);
+            AlignQuestionPanel();
             if (hidden)
             {
                 OpenPanel(null);
                 menuPanel.SetActive(false);
                 character.HideBubble();
             }
-        }
-
-        public void RecordReminder(string message)
-        {
-            if (owner == null || string.IsNullOrWhiteSpace(message)) return;
-            AddHistory("提醒", message);
-            if (!scanning && questionCancellation == null) SetStatus("有新提醒");
         }
 
         public bool CanShowReminderBubble => !hidden && !mini;
@@ -169,7 +309,6 @@ namespace LTC.DesktopAssistant
             scanning = true;
             if (questionCancellation != null) return;
             owner.SetWorking(true);
-            SetStatus("正在分析");
         }
 
         void OnAnalysisCompleted(VisionAnalysisResult result)
@@ -177,8 +316,6 @@ namespace LTC.DesktopAssistant
             scanning = false;
             if (questionCancellation != null) return;
             owner.SetWorking(false);
-            SetStatus("分析完成");
-            AddHistory("畫面分析", Describe(result));
         }
 
         void OnAnalysisFailed(string message)
@@ -186,21 +323,18 @@ namespace LTC.DesktopAssistant
             scanning = false;
             if (questionCancellation != null) return;
             owner.SetWorking(false);
-            SetStatus("分析遇到問題");
-            AddHistory("分析失敗", message);
         }
 
         void OnSourceChanged()
         {
             CancelCurrentWork();
-            SetStatus("等待擷取新畫面");
-            UpdateCaptureNotice();
+            SetReply("");
         }
 
         void OnModeChanged()
         {
             CancelCurrentWork();
-            SetStatus(vision.IsUsingMockService ? "本機 Mock" : "AI 後端就緒");
+            SetReply("");
         }
 
         void CancelCurrentWork()
@@ -212,6 +346,7 @@ namespace LTC.DesktopAssistant
 
         void QueueQuestion()
         {
+            if (listening || voiceCancellation != null) return;
             if (questionCancellation != null || pendingQuestion != null) return;
             string question = input.text.Trim();
             if (question.Length == 0) return;
@@ -263,8 +398,8 @@ namespace LTC.DesktopAssistant
                 catch (Exception)
                 {
                     if (!hidden) menuPanel.SetActive(true);
-                    SetStatus("擷取失敗");
-                    AddHistory("提問失敗", "無法擷取目前的 LTC 遊戲畫面。");
+                    input.text = question;
+                    SetReply("無法擷取目前的 LTC 遊戲畫面。");
                     yield break;
                 }
                 finally { if (capture != null) Destroy(capture); }
@@ -278,16 +413,14 @@ namespace LTC.DesktopAssistant
             using var cancellation = new CancellationTokenSource();
             questionCancellation = cancellation;
             send.interactable = false;
+            voiceButton.interactable = false;
             owner.SetWorking(true);
-            SetStatus("正在回答");
-            AddHistory("你", question);
+            SetReply("正在回答…");
             try
             {
                 if (vision != null && vision.IsUsingMockService)
                 {
-                    SetStatus("請切換到 AI 後端");
-                    AddHistory("等待操作", "目前使用本機 Mock。切換至後端模式後可以針對畫面提問。");
-                    RevealActivity();
+                    SetReply("請在設定中切換到 AI 後端後再送出。");
                     input.text = question;
                     return;
                 }
@@ -299,18 +432,15 @@ namespace LTC.DesktopAssistant
                 var result = await service.AnalyzeAsync(jpeg, frame.SourceName, frame.CapturedAtUtc.ToString("O"), question, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 result.Normalize(.65f);
-                SetStatus("回答完成");
-                AddHistory(owner.CurrentPetDisplayName, Describe(result));
-                RevealActivity();
+                SetReply(Describe(result));
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
                 if (this != null && !cancellation.IsCancellationRequested)
                 {
-                    SetStatus("回答遇到問題");
-                    AddHistory("提問失敗", error.Message);
-                    RevealActivity();
+                    if (input.text.Length == 0) input.text = question;
+                    SetReply(error.Message);
                 }
             }
             finally
@@ -319,6 +449,7 @@ namespace LTC.DesktopAssistant
                 if (this != null)
                 {
                     send.interactable = true;
+                    voiceButton.interactable = true;
                     owner.SetWorking(scanning);
                 }
             }
@@ -327,28 +458,16 @@ namespace LTC.DesktopAssistant
         static string Describe(VisionAnalysisResult result) =>
             result.uncertain ? result.summary + "\n畫面資訊有限：" + result.uncertaintyReason : result.summary;
 
-        void SetStatus(string value)
+        void SetReply(string value)
         {
-            status = value;
-            if (statusText != null) statusText.text = value;
-        }
-
-        void AddHistory(string title, string message)
-        {
-            history.Insert(0, title + "  " + DateTime.Now.ToString("HH:mm") + "\n" + message);
-            if (history.Count > 30) history.RemoveAt(history.Count - 1);
-            if (historyText != null) historyText.text = string.Join("\n\n", history);
-            if (activityScroll != null) activityScroll.verticalNormalizedPosition = 1f;
-        }
-
-        void RevealActivity()
-        {
-            if (!menuPanel.activeSelf) return;
-            OpenPanel(historyPanel);
-            activityScroll.verticalNormalizedPosition = 1f;
+            reply = value;
+            replyText.text = value;
+            replyText.transform.parent.gameObject.SetActive(value.Length > 0);
         }
 
         static readonly Color Ink = new Color32(52, 50, 37, 255);
+        static readonly Color TextInk = new Color32(30, 28, 21, 255);
+        static readonly Color PlaceholderInk = new Color32(76, 70, 55, 255);
         static readonly Color Paper = new Color32(255, 248, 223, 255);
         static readonly Color Green = new Color32(216, 235, 193, 255);
 
@@ -356,7 +475,6 @@ namespace LTC.DesktopAssistant
         {
             var panel = (RectTransform)menuPanel.transform;
             panel.SetAsLastSibling();
-            panel.GetComponent<Image>().enabled = false;
             Place(panel, 0, 0, 390, 535);
 
             var bar = Box(panel, "PetToolbar", 188, 0, 144, 42, Paper);
@@ -364,86 +482,76 @@ namespace LTC.DesktopAssistant
             var background = bar.GetComponent<Image>();
             background.sprite = CreateToolbarSprite();
             background.type = Image.Type.Sliced;
-            ButtonAt(bar, "提問", 8, 4, 63, 34, () => TogglePanel(questionPanel), Color.clear);
+            var textButton = ButtonAt(bar, "文字輸入", 8, 4, 63, 34, () => TogglePanel(questionPanel), Color.clear);
+            DrawInputIcon(textButton, false);
             var divider = Box(bar, "Divider", 71, 10, 1, 22, Green);
             divider.GetComponent<Image>().raycastTarget = false;
-            ButtonAt(bar, "活動", 74, 4, 62, 34, () => TogglePanel(historyPanel), Color.clear);
+            voiceButton = ButtonAt(bar, "語音輸入", 74, 4, 62, 34, ToggleVoice, Color.clear);
+            DrawInputIcon(voiceButton, true);
 
-            var composer = Box(panel, "QuestionPanel", 12, 370, 360, 82, Paper);
+            var composer = Box(panel, "QuestionPanel", 140, 0, 240, 56, Paper);
             questionPanel = composer.gameObject;
-            var field = Box(composer, "QuickQuestion", 8, 33, 280, 40, Color.white);
+            AlignQuestionPanel();
+            var field = Box(composer, "QuickQuestion", 8, 8, 160, 40, Color.white);
             input = field.gameObject.AddComponent<TMP_InputField>();
             input.targetGraphic = field.GetComponent<Image>();
-            input.textViewport = field;
-            input.textComponent = Label(field, "Text", "", 18, 8, 0, 264, 40);
-            input.textComponent.richText = false;
-            input.placeholder = Label(field, "Placeholder", "詢問遊戲畫面", 18, 8, 0, 264, 40);
+            // 文字、提示和 TMP 游標共用置中的內框，長文也不會溢出輸入列。
+            var viewport = new GameObject("TextViewport", typeof(RectTransform), typeof(RectMask2D))
+                .GetComponent<RectTransform>();
+            viewport.SetParent(field, false);
+            viewport.anchorMin = Vector2.zero;
+            viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = new Vector2(8f, 2f);
+            viewport.offsetMax = new Vector2(-8f, -2f);
+            input.textViewport = viewport;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.textComponent = InputLabel(viewport, "Text", "");
+            // 由輸入框統一關閉富文字，避免 IME 插入的底線標記顯示成文字。
+            input.richText = false;
+            var placeholder = InputLabel(viewport, "Placeholder", "請提問");
+            placeholder.color = PlaceholderInk;
+            input.placeholder = placeholder;
             input.characterLimit = 400;
             input.onSubmit.AddListener(_ => QueueQuestion());
-            send = ButtonAt(composer, "送出", 294, 33, 58, 40, QueueQuestion);
-            captureNotice = Label(composer, "CaptureNotice", "", 14, 8, 4, 344, 25);
-            captureNotice.overflowMode = TextOverflowModes.Ellipsis;
-            UpdateCaptureNotice();
+            send = ButtonAt(composer, "送出", 174, 8, 58, 40, QueueQuestion);
             questionPanel.SetActive(false);
 
-            var activity = Box(panel, "Activity", 0, 355, 380, 172, Paper);
-            statusText = Label(activity, "ActivityStatus", status, 16, 8, 141, 364, 28);
-            var viewport = Box(activity, "Viewport", 8, 7, 364, 130, Color.clear);
-            viewport.gameObject.AddComponent<RectMask2D>();
-            var scroll = activityScroll = activity.gameObject.AddComponent<ScrollRect>();
-            scroll.horizontal = false;
-            scroll.viewport = viewport;
-            scroll.movementType = ScrollRect.MovementType.Clamped;
-            historyText = Label(viewport, "History", "目前沒有活動", 17, 0, 0, 364, 0);
-            var content = historyText.rectTransform;
-            content.anchorMin = content.anchorMax = new Vector2(0, 1);
-            content.pivot = new Vector2(0, 1);
-            content.anchoredPosition = Vector2.zero;
-            historyText.alignment = TextAlignmentOptions.TopLeft;
-            historyText.richText = false;
-            var fit = content.gameObject.AddComponent<ContentSizeFitter>();
-            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            scroll.content = content;
-            historyPanel = activity.gameObject;
-            historyPanel.SetActive(false);
+            var response = Box(composer, "Reply", -120, 58, 360, 80, Paper);
+            replyText = Label(response, "ReplyText", reply, 17, 8, 4, 344, 72);
+            replyText.enableAutoSizing = true;
+            replyText.fontSizeMin = 13;
+            replyText.fontSizeMax = 17;
+            replyText.overflowMode = TextOverflowModes.Ellipsis;
+            response.gameObject.SetActive(false);
 
             // 桌面版使用共用設定視窗，遊戲內則由寵物右鍵開啟同一組設定。
             Transform settingsParent = desktopSettings == null ? panel : desktopSettings.SettingsContent;
             var options = Box(settingsParent, "PetSettings", desktopSettings == null ? 0 : 65,
-                desktopSettings == null ? 330 : 495, 380, desktopSettings == null ? 185 : 235, Paper);
-            float titleY = desktopSettings == null ? 147 : 197;
+                desktopSettings == null ? 301 : 466, 380, desktopSettings == null ? 214 : 264, Paper);
+            float titleY = desktopSettings == null ? 176 : 226;
             Label(options, "Title", "寵物設定", 24, 10, titleY, 260, 34);
             if (desktopSettings != null)
             {
                 ButtonAt(options, "返回", 280, titleY, 90, 30, desktopSettings.ShowGeneralSettings);
-                ButtonAt(options, "重設位置", 10, 151, 360, 33, desktopSettings.ResetPosition);
+                ButtonAt(options, "重設位置", 10, 180, 360, 33, desktopSettings.ResetPosition);
             }
-            Label(options, "PetName", owner.CurrentPetDisplayName, 20, 10, 112, 245, 34);
-            ButtonAt(options, "隱藏", 280, 112, 90, 30, () => SetHidden(true));
-            ButtonAt(options, "更換寵物", 10, 73, 102, 34, () =>
-            {
-                owner.SelectNextOwnedPet();
-                options.Find("PetName").GetComponent<TMP_Text>().text = owner.CurrentPetDisplayName;
-            });
-            ButtonAt(options, "簡約模式", 126, 73, 102, 34, () => { mini = !mini; PlayerPrefs.SetInt("LTC_Assistant_Mini", mini ? 1 : 0); SetHidden(false); PlayerPrefs.Save(); });
-            Button motion = null;
-            motion = ButtonAt(options, "減少動態", 243, 73, 127, 34, () =>
-            {
-                character.ReduceMotion = !character.ReduceMotion;
-                PlayerPrefs.SetInt("LTC_Assistant_ReduceMotion", character.ReduceMotion ? 1 : 0);
-                PlayerPrefs.Save();
-                motion.GetComponentInChildren<TMP_Text>().text = character.ReduceMotion ? "減少動態 ✓" : "減少動態";
-            });
-            if (character.ReduceMotion) motion.GetComponentInChildren<TMP_Text>().text = "減少動態 ✓";
-            sizeLabel = Label(options, "Size", "大小 " + Mathf.RoundToInt(scale * 100) + "%", 18, 122, 27, 137, 35);
-            ButtonAt(options, "縮小", 10, 27, 102, 35, () => ChangeSize(-.1f));
-            ButtonAt(options, "放大", 265, 27, 105, 35, () => ChangeSize(.1f));
+            petNameLabel = Label(options, "PetName", owner.CurrentPetDisplayName, 20, 10, 141, 245, 34);
+            ButtonAt(options, "隱藏", 280, 141, 90, 30, () => SetHidden(true));
+            ButtonAt(options, "更換寵物", 10, 102, 102, 34, owner.SelectNextOwnedPet);
+            ButtonAt(options, "簡約模式", 126, 102, 102, 34, () => AssistantPreferences.Mini = !mini);
+            motionLabel = ButtonAt(options, "減少動態", 243, 102, 127, 34,
+                () => AssistantPreferences.ReduceMotion = !character.ReduceMotion).GetComponentInChildren<TMP_Text>();
+            motionLabel.text = character.ReduceMotion ? "減少動態 ✓" : "減少動態";
+            sizeLabel = Label(options, "Size", "大小 " + Mathf.RoundToInt(scale * 100) + "%", 18, 122, 56, 137, 35);
+            ButtonAt(options, "縮小", 10, 56, 102, 35, () => ChangeSize(-.1f));
+            ButtonAt(options, "放大", 265, 56, 105, 35, () => ChangeSize(.1f));
+            // 語音模式與寵物設定一起保存，下一次錄音才套用新設定。
+            voiceLanguageLabel = ButtonAt(options, VoiceLanguageLabel(), 10, 27, 360, 27,
+                () => AssistantPreferences.TaigiVoice = !useTaigiVoice).GetComponentInChildren<TMP_Text>();
             if (vision != null)
                 ButtonAt(options, "切換擷取來源", 10, 2, 360, 24, () =>
                 {
                     vision.SelectNextSource();
-                    SetStatus(vision.SelectedSourceName);
-                    AddHistory("擷取來源", vision.SelectedSourceName);
                 });
             optionsPanel = options.gameObject;
             optionsPanel.SetActive(false);
@@ -454,27 +562,53 @@ namespace LTC.DesktopAssistant
             }
         }
 
+        string VoiceLanguageLabel() => useTaigiVoice ? "語音語言：台語" : "語音語言：自動";
+
+        void RefreshPetName(string id) => petNameLabel.text = AssistantPreferences.GetPetDisplayName(id);
+
         void ChangeSize(float delta)
+            => AssistantPreferences.PetScale = scale + delta;
+
+        // 套用遊戲設定與寵物選單變更的共同偏好。
+        void ApplyOptions()
         {
-            scale = Mathf.Clamp(scale + delta, .65f, 1.25f);
-            PlayerPrefs.SetFloat("LTC_Assistant_PetScale", scale);
-            PlayerPrefs.Save();
+            bool miniChanged = mini != AssistantPreferences.Mini;
+            mini = AssistantPreferences.Mini;
+            useTaigiVoice = AssistantPreferences.TaigiVoice;
+            character.ReduceMotion = AssistantPreferences.ReduceMotion;
+            scale = AssistantPreferences.PetScale;
             ApplyPetScale();
+            if (miniChanged)
+            {
+                SetHidden(false);
+                if (mini) menuPanel.SetActive(true);
+            }
             sizeLabel.text = "大小 " + Mathf.RoundToInt(scale * 100) + "%";
+            motionLabel.text = character.ReduceMotion ? "減少動態 ✓" : "減少動態";
+            voiceLanguageLabel.text = VoiceLanguageLabel();
         }
 
-        void ApplyPetScale() => character.CharacterImage.rectTransform.sizeDelta = Vector2.one * (250f * scale);
-
-        void UpdateCaptureNotice()
+        void ApplyPetScale()
         {
-            if (captureNotice == null) return;
-            string source = vision == null ? "目前的 LTC 遊戲" : vision.SelectedSourceName;
-            captureNotice.text = "送出會擷取：" + source;
+            character.CharacterImage.rectTransform.sizeDelta = Vector2.one * (250f * scale);
+            AlignQuestionPanel();
+        }
+
+        // 輸入列跟著寵物大小移動，簡約模式則貼在快捷列上方。
+        void AlignQuestionPanel()
+        {
+            if (questionPanel == null) return;
+            var panel = (RectTransform)questionPanel.transform;
+            var pet = character.CharacterImage.rectTransform;
+            float top = mini ? 42f : pet.anchoredPosition.y + pet.rect.height * (1f - pet.pivot.y);
+            panel.anchoredPosition = new Vector2(panel.anchoredPosition.x, top + 12f);
         }
 
         public bool ContainsPointer(Vector2 point) =>
             !hidden && (Contains(characterObject, point) || Contains(toolbar, point) ||
-                        Contains(questionPanel, point) || Contains(historyPanel, point) || Contains(optionsPanel, point));
+                        Contains(questionPanel, point) ||
+                        Contains(replyText == null ? null : replyText.transform.parent.gameObject, point) ||
+                        Contains(optionsPanel, point));
 
         static bool Contains(GameObject target, Vector2 point) =>
             target != null && target.activeInHierarchy &&
@@ -487,15 +621,45 @@ namespace LTC.DesktopAssistant
 
         void OpenPanel(GameObject panel)
         {
-            if (panel != questionPanel) input.DeactivateInputField();
+            if (panel != questionPanel)
+            {
+                if (listening || voiceCancellation != null) SetReply("");
+                ReleaseDictation();
+                input.DeactivateInputField();
+            }
             questionPanel.SetActive(panel == questionPanel);
-            historyPanel.SetActive(panel == historyPanel);
             if (desktopSettings == null) optionsPanel.SetActive(panel == optionsPanel);
             if (panel == questionPanel)
             {
-                UpdateCaptureNotice();
                 input.ActivateInputField();
             }
+        }
+
+        // 用 Unity UI 畫通用圖示，避免依賴特殊字型字元。
+        void DrawInputIcon(Button button, bool voice)
+        {
+            button.GetComponentInChildren<TMP_Text>().gameObject.SetActive(false);
+            button.targetGraphic = button.GetComponent<Image>();
+            void Stroke(float x, float y, float width, float height, float rotation = 0f)
+            {
+                var line = Box(button.transform, "IconStroke", x, y, width, height, Ink);
+                line.GetComponent<Image>().raycastTarget = false;
+                line.localRotation = Quaternion.Euler(0f, 0f, rotation);
+            }
+            if (voice)
+            {
+                Stroke(18, 13, 2, 8);
+                Stroke(24, 10, 2, 14);
+                Stroke(30, 6, 2, 22);
+                Stroke(36, 9, 2, 16);
+                Stroke(42, 13, 2, 8);
+                return;
+            }
+            Stroke(20, 9, 2, 17);
+            Stroke(20, 8, 21, 2);
+            Stroke(39, 9, 2, 9);
+            Stroke(21, 25, 9, 2);
+            Stroke(28, 13, 19, 3, 45);
         }
 
         // 用可縮放的圓角底板繪製快捷列。
@@ -524,6 +688,18 @@ namespace LTC.DesktopAssistant
             return toolbarSprite;
         }
 
+        TextMeshProUGUI InputLabel(RectTransform viewport, string name, string value)
+        {
+            var label = Label(viewport, name, value, 18, 0, 0, 0, 0);
+            var rect = label.rectTransform;
+            rect.pivot = new Vector2(.5f, .5f);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            return label;
+        }
+
         RectTransform Box(Transform parent, string name, float x, float y, float w, float h, Color color)
         {
             var box = new GameObject(name, typeof(RectTransform), typeof(Image));
@@ -540,7 +716,9 @@ namespace LTC.DesktopAssistant
             obj.transform.SetParent(parent, false);
             var label = obj.GetComponent<TextMeshProUGUI>();
             label.font = font;
-            label.color = Ink;
+            // 問答與寵物設定沿用同一字型，深色粗體在淺色面板上更清楚。
+            label.color = TextInk;
+            label.fontStyle = FontStyles.Bold;
             label.fontSize = size;
             label.text = text;
             label.raycastTarget = false;

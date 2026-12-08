@@ -17,6 +17,40 @@ namespace LTC.DesktopAssistant
         /// <summary>目前助理寵物變更時通知所有名稱與外觀顯示元件。</summary>
         public static event Action<string> SelectedPetChanged;
 
+        /// <summary>遊戲與桌面版共用寵物助理偏好。</summary>
+        public static event Action OptionsChanged;
+        public static bool Mini { get => ReadOption("Mini"); set => SaveOption("Mini", value); }
+        public static bool ReduceMotion { get => ReadOption("ReduceMotion"); set => SaveOption("ReduceMotion", value); }
+        public static bool TaigiVoice { get => ReadOption("TaigiVoice"); set => SaveOption("TaigiVoice", value); }
+        public static float PetScale
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetFloat("LTC_Assistant_PetScale", 1f), .65f, 1.25f);
+            set
+            {
+                PlayerPrefs.SetFloat("LTC_Assistant_PetScale", Mathf.Clamp(value, .65f, 1.25f));
+                PlayerPrefs.Save();
+                OptionsChanged?.Invoke();
+            }
+        }
+
+        static bool ReadOption(string name) => PlayerPrefs.GetInt("LTC_Assistant_" + name) == 1;
+
+        static void SaveOption(string name, bool value)
+        {
+            PlayerPrefs.SetInt("LTC_Assistant_" + name, value ? 1 : 0);
+            PlayerPrefs.Save();
+            OptionsChanged?.Invoke();
+        }
+
+        /// <summary>切換至下一隻已擁有的寵物，供主選單使用。</summary>
+        public static void SelectNextOwnedPet()
+        {
+            var owned = LTCPetCollectionService.GetOwnedPets().ToList();
+            if (owned.Count == 0) return;
+            int current = owned.FindIndex(pet => pet.id == SelectedPetId);
+            SelectedPetId = owned[(current + 1) % owned.Count].id;
+        }
+
         public static string SelectedPetId
         {
             get => PlayerPrefs.GetString(PetKey, string.Empty);

@@ -14,7 +14,6 @@ namespace LTC.DesktopAssistant
         [SerializeField] Image characterImage;
         [SerializeField] GameObject bubbleRoot;
         [SerializeField] TMP_Text bubbleText;
-        [SerializeField] TMP_Text stateEffectText;
         [SerializeField] float framesPerSecond = 8f;
 
         RectTransform characterRect;
@@ -29,6 +28,7 @@ namespace LTC.DesktopAssistant
         public AssistantState CurrentState => currentState;
         public string CurrentPetId { get; private set; } = string.Empty;
         public Image CharacterImage => characterImage;
+        public TMP_FontAsset InterfaceFont => bubbleText == null ? null : bubbleText.font;
         public bool ReduceMotion { get; set; }
 
         /// <summary>保留角色腳下的空間給快捷列。</summary>
@@ -80,12 +80,11 @@ namespace LTC.DesktopAssistant
             }
         }
 
-        public void Configure(Image image, GameObject bubble, TMP_Text bubbleLabel, TMP_Text stateLabel)
+        public void Configure(Image image, GameObject bubble, TMP_Text bubbleLabel)
         {
             characterImage = image;
             bubbleRoot = bubble;
             bubbleText = bubbleLabel;
-            stateEffectText = stateLabel;
         }
 
         public void SetAnimationSpeed(float value)
@@ -103,7 +102,7 @@ namespace LTC.DesktopAssistant
             {
                 characterImage.sprite = idleSprite;
                 characterImage.preserveAspect = true;
-                characterImage.color = Color.white;
+                characterImage.color = idleSprite == null ? Color.clear : Color.white;
             }
         }
 
@@ -113,12 +112,6 @@ namespace LTC.DesktopAssistant
             stateTime = 0f;
             frameIndex = 0;
             if (characterImage != null && idleSprite != null) characterImage.sprite = idleSprite;
-            // 不在遊戲畫面上顯示省略號、驚嘆號或音符，避免形成多餘圖案。
-            if (stateEffectText != null)
-            {
-                stateEffectText.text = string.Empty;
-                stateEffectText.gameObject.SetActive(false);
-            }
         }
 
         /// <summary>立即收起對話氣泡，供待機按鍵與自動返回待機使用。</summary>

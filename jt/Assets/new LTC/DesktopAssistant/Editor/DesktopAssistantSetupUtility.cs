@@ -103,34 +103,28 @@ public static class DesktopAssistantSetupUtility
         TMP_Text bubbleText = CreateText(bubble.transform, "BubbleText", "", font, 21f,
             FontStyles.Normal, Ink, TextAlignmentOptions.Center);
         Stretch(bubbleText.rectTransform, 16f, 12f);
+        bubble.SetActive(false);
 
         GameObject characterObject = new GameObject("CharacterImage", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         characterObject.transform.SetParent(anchor.transform, false);
         Image characterImage = characterObject.GetComponent<Image>();
         characterImage.preserveAspect = true;
         characterImage.raycastTarget = true;
+        characterImage.color = Color.clear;
         Button characterButton = characterObject.AddComponent<Button>();
         characterButton.targetGraphic = characterImage;
         SetRect(characterObject.GetComponent<RectTransform>(), new Vector2(.5f, 0f), new Vector2(.5f, 0f),
             new Vector2(.5f, 0f), new Vector2(250f, 250f), new Vector2(65f, 0f));
 
-        TMP_Text effect = CreateText(anchor.transform, "StateEffect", "", font, 58f,
-            FontStyles.Bold, Orange, TextAlignmentOptions.Center);
-        SetRect(effect.rectTransform, new Vector2(.5f, 0f), new Vector2(.5f, 0f), new Vector2(.5f, 0f),
-            new Vector2(90f, 90f), new Vector2(140f, 180f));
-        effect.raycastTarget = false;
-        effect.gameObject.SetActive(false);
-
         AssistantCharacterView character = anchor.AddComponent<AssistantCharacterView>();
-        character.Configure(characterImage, bubble, bubbleText, effect);
+        character.Configure(characterImage, bubble, bubbleText);
         drag.Configure(anchorRect, canvasRect, canvas);
 
-        GameObject statePanel = CreatePanel(anchor.transform, "StateMenuPanel", new Color32(195, 229, 207, 245));
+        GameObject statePanel = new GameObject("StateMenuPanel", typeof(RectTransform));
+        statePanel.transform.SetParent(anchor.transform, false);
         SetRect(statePanel.GetComponent<RectTransform>(), new Vector2(0f, 0f), new Vector2(0f, 0f),
             new Vector2(0f, 0f), new Vector2(150f, 158f), new Vector2(0f, 58f));
-        CreateStateButton(statePanel.transform, "Idle", "待機", font, 108f, controller.SetIdleState);
-        CreateStateButton(statePanel.transform, "Talking", "說話", font, 58f, controller.SetTalkingState);
-        CreateStateButton(statePanel.transform, "Reminder", "提醒", font, 8f, controller.SetReminderState);
+        statePanel.SetActive(false);
 
         AssistantStateMenu stateMenu = anchor.AddComponent<AssistantStateMenu>();
         stateMenu.Configure(statePanel);
@@ -138,15 +132,6 @@ public static class DesktopAssistantSetupUtility
 
         controller.Configure(settings, catalog, character, drag, stateMenu);
         return root;
-    }
-
-    static void CreateStateButton(Transform parent, string name, string label, TMP_FontAsset font,
-        float y, UnityEngine.Events.UnityAction callback)
-    {
-        Button button = CreateButton(parent, name, label, font, Green);
-        SetRect(button.GetComponent<RectTransform>(), new Vector2(.5f, 0f), new Vector2(.5f, 0f),
-            new Vector2(.5f, 0f), new Vector2(134f, 42f), new Vector2(0f, y));
-        UnityEventTools.AddPersistentListener(button.onClick, callback);
     }
 
     static TMP_Dropdown CreateDropdown(Transform parent, TMP_FontAsset font)

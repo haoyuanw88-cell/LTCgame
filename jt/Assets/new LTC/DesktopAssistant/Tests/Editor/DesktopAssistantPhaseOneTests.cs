@@ -96,23 +96,6 @@ namespace LTC.DesktopAssistant.Tests
         }
 
         [Test]
-        public void PhaseTwoCaptureAssetsExistAndRemainOutsideBuildSettings()
-        {
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PhaseTwoPrefabPath);
-            Assert.IsNotNull(prefab, "找不到第二階段擷取預覽 Prefab。");
-            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(PhaseTwoScenePath),
-                "找不到第二階段擷取 Demo 場景。");
-            string[] componentTypes = prefab.GetComponentsInChildren<Component>(true)
-                .Where(component => component != null)
-                .Select(component => component.GetType().FullName)
-                .ToArray();
-            CollectionAssert.Contains(componentTypes,
-                "LTC.DesktopAssistant.Capture.DesktopCaptureController");
-            Assert.IsFalse(EditorBuildSettings.scenes.Any(scene => scene.path == PhaseTwoScenePath),
-                "第二階段 Demo 不應改變既有 Build Settings。");
-        }
-
-        [Test]
         public void WindowsCaptureServiceAlwaysListsEntireDesktop()
         {
             System.Type serviceType = System.AppDomain.CurrentDomain.GetAssemblies()
@@ -152,17 +135,6 @@ namespace LTC.DesktopAssistant.Tests
             Assert.IsTrue((bool)hasChanged.Invoke(detector, new[] { frame, (object)0.025f }));
             Assert.IsFalse((bool)hasChanged.Invoke(detector, new[] { frame, (object)0.025f }),
                 "完全相同的第二張畫面應被略過。");
-        }
-
-        [Test]
-        public void PhaseThreeAssetsExistAndRemainOutsideBuildSettings()
-        {
-            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(PhaseThreeScenePath),
-                "找不到第三階段分析 Demo 場景。");
-            Assert.IsNotNull(AssetDatabase.LoadMainAssetAtPath(VisionSettingsPath),
-                "找不到視覺分析設定檔。");
-            Assert.IsFalse(EditorBuildSettings.scenes.Any(scene => scene.path == PhaseThreeScenePath),
-                "第三階段 Demo 不應改變既有 Build Settings。");
         }
 
         [Test]
@@ -271,18 +243,20 @@ namespace LTC.DesktopAssistant.Tests
         }
 
         [Test]
-        public void PhaseFiveAndSixAssetsExistOutsideGameBuildSettings()
+        public void FinalDesktopSceneUsesRuntimeSettingsAndStaysOutsideGameBuildSettings()
         {
-            Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(PhaseFiveScenePath),
-                "找不到第五階段透明桌面場景。");
             Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<SceneAsset>(PhaseSixScenePath),
-                "找不到第六階段最終場景。");
-            Assert.IsNotNull(AssetDatabase.LoadMainAssetAtPath(OverlaySettingsPath),
-                "找不到 Windows 覆蓋設定檔。");
-            Assert.IsFalse(EditorBuildSettings.scenes.Any(scene => scene.path == PhaseFiveScenePath),
-                "第五階段場景不應加入既有遊戲 Build Settings。");
-            Assert.IsFalse(EditorBuildSettings.scenes.Any(scene => scene.path == PhaseSixScenePath),
-                "第六階段場景不應加入既有遊戲 Build Settings。");
+                "找不到桌面助理最終場景。");
+            string[] dependencies = AssetDatabase.GetDependencies(PhaseSixScenePath);
+            CollectionAssert.IsSubsetOf(new[] { VisionSettingsPath, ReminderSettingsPath, OverlaySettingsPath },
+                dependencies, "最終場景應引用執行所需的設定檔。");
+            string[] demoScenes = { PhaseTwoScenePath, PhaseThreeScenePath, PhaseFiveScenePath };
+            CollectionAssert.DoesNotContain(dependencies, PhaseTwoPrefabPath);
+            CollectionAssert.IsEmpty(dependencies.Intersect(demoScenes),
+                "最終場景不應依賴舊 Demo 場景。");
+            Assert.IsFalse(EditorBuildSettings.scenes.Any(scene =>
+                scene.path == PhaseSixScenePath || demoScenes.Contains(scene.path)),
+                "桌面助理獨立場景不應加入遊戲 Build Settings。");
         }
 
         [Test]

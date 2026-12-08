@@ -155,7 +155,7 @@ namespace LTC.DesktopAssistant.AI
             RebuildService();
             statusLabel.text = useMock
                 ? "已切換為本機 Mock，不會上傳圖片。"
-                : "已切換為安全後端代理；Unity 內沒有 OpenAI API Key。";
+                : "已切換為 AI 後端模式。";
             AnalysisModeChanged?.Invoke();
         }
 
