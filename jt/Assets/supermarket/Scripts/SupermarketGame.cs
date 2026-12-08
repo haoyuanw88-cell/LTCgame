@@ -1,7 +1,9 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using LTCCognitiveAssessment;
+using TMPro;
 using UnityEngine;
 
 [Serializable]
@@ -63,11 +65,17 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
     private bool assessmentCompleted;
     private string assessmentSessionId;
     private GameObject tutorialPanel;
+    private LTCIllustratedTutorialView tutorialView;
     private bool tutorialCompleted;
     private SpriteRenderer panelRenderer;
     private GUIStyle listStyle;
     private GUIStyle resultStyle;
     private GUIStyle resultBoxStyle;
+    private Canvas localizedStatusCanvas;
+    private TMP_Text localizedStatus;
+    private TMP_Text localizedResult;
+    private string lastStatus;
+    private string lastResult;
 
     public bool IsCleared => cleared;
     public bool IsGameStarted => gameStarted;
@@ -196,10 +204,26 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             return;
 
         tutorialPanel.SetActive(LTCGameSettings.TutorialsEnabled);
+        var artwork = tutorialPanel.GetComponentsInChildren<SpriteRenderer>(true)
+            .FirstOrDefault(sprite => sprite.sprite != null &&
+                sprite.sprite.name == "88dce8c5-abc8-4ab0-8cb1-70983c8a0a92_0");
+        var parchment = new Color32(255, 234, 218, 255);
+        LTCSpriteLanguageCaption.Add(artwork, new Rect(.43f, .60f, .37f, .12f),
+            "點擊獲得物品", parchment, Color.black, 94);
+        LTCSpriteLanguageCaption.Add(artwork, new Rect(.14f, .45f, .16f, .15f),
+            "目標", parchment, Color.black, 88);
+        LTCSpriteLanguageCaption.Add(artwork, new Rect(0, .055f, .22f, .12f),
+            "移動場景", parchment, Color.black, 76);
+        LTCSpriteLanguageCaption.Add(artwork, new Rect(.42f, .025f, .25f, .05f),
+            "失敗：0　時間：1.1秒", Color.white, Color.black, 28);
         gameStarted = false;
         targetPanelYOffset = 0f;
         currentPanelYOffset = 0f;
         nextPanelHideTime = float.PositiveInfinity;
+
+        if (tutorialView == null && artwork != null)
+            tutorialView = LTCIllustratedTutorialView.Create(tutorialPanel.transform, "超市採購教學",
+                new[] { artwork }, null, null, null, StartGame);
 
         GameObject closeButton = FindObjectByName(tutorialCloseButtonName);
         if (closeButton == null || !IsChildOf(closeButton.transform, tutorialPanel.transform))
@@ -253,6 +277,10 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
         // 購物清單面板固定跟著鏡頭，切換區域時仍保持在畫面相同位置。
         if (gameCamera != null)
             UpdatePanelPosition();
+        if (localizedStatusCanvas != null)
+            localizedStatusCanvas.gameObject.SetActive(gameStarted &&
+                LTCGameLanguage.Current != LTCGameLanguageMode.Mandarin);
+        if (localizedResult != null) localizedResult.gameObject.SetActive(cleared && levelSelection == null);
     }
 
     public void MoveCamera(bool goToProductArea)
@@ -487,9 +515,9 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             Rect box = new Rect(Screen.width * 0.25f, Screen.height * 0.32f,
                 Screen.width * 0.5f, Screen.height * 0.28f);
             GUI.Box(box, string.Empty, resultBoxStyle);
-            GUI.Label(box,
-                $"過關！\n時間：{clearTime:0.00} 秒\n失敗次數：{failures}",
-                resultStyle);
+            string result = $"過關！\n時間：{clearTime:0.00} 秒\n失敗次數：{failures}";
+            if (LTCGameLanguage.Current == LTCGameLanguageMode.Mandarin) GUI.Label(box, result, resultStyle);
+            else DrawLocalizedStatus(ref localizedResult, ref lastResult, box, result, resultStyle);
         }
     }
 
@@ -546,9 +574,42 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             panel.y + panel.height * 0.80f,
             panel.width,
             panel.height * 0.20f);
-        GUI.Label(statusRect,
-            $"失敗：{failures}　時間：{(cleared ? clearTime : Time.time - startTime):0.0}s",
-            listStyle);
+        string status = $"失敗：{failures}　時間：{(cleared ? clearTime : Time.time - startTime):0.0}秒";
+        if (LTCGameLanguage.Current == LTCGameLanguageMode.Mandarin) GUI.Label(statusRect, status, listStyle);
+        else DrawLocalizedStatus(ref localizedStatus, ref lastStatus, statusRect, status, listStyle);
+    }
+
+    private void DrawLocalizedStatus(ref TMP_Text label, ref string previous, Rect area, string content, GUIStyle style)
+    {
+        if (localizedStatusCanvas == null)
+        {
+            var canvasObject = new GameObject("Localized Shopping Status", typeof(RectTransform), typeof(Canvas));
+            canvasObject.transform.SetParent(transform, false);
+            localizedStatusCanvas = canvasObject.GetComponent<Canvas>();
+            localizedStatusCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            localizedStatusCanvas.sortingOrder = 10;
+        }
+        if (label == null)
+        {
+            var textObject = new GameObject("Shopping Status", typeof(RectTransform), typeof(TextMeshProUGUI));
+            textObject.transform.SetParent(localizedStatusCanvas.transform, false);
+            label = textObject.GetComponent<TextMeshProUGUI>();
+            label.font = Resources.Load<TMP_FontAsset>("Shop/KAIU_Dynamic") ?? TMP_Settings.defaultFontAsset;
+            label.fontSize = style.fontSize;
+            label.enableAutoSizing = true;
+            label.fontSizeMax = style.fontSize;
+            label.fontSizeMin = style.fontSize * .5f;
+            label.alignment = TextAlignmentOptions.Center;
+            label.raycastTarget = false;
+        }
+        var rect = label.rectTransform;
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0, 1);
+        rect.anchoredPosition = new Vector2(area.x, -area.y);
+        rect.sizeDelta = area.size;
+        label.color = style.normal.textColor;
+        if (previous == content) return;
+        previous = content;
+        LTCLocalizedText.Set(label, content);
     }
 
     private static void DrawSprite(Rect rect, Sprite sprite)

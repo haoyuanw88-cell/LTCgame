@@ -1,0 +1,19 @@
+GIMP Palette
+Name: Tiny Robot Workshop - Helper Robot
+Columns: 8
+#
+ 22  33  44	OUT #16212c
+ 34  55  74	SCR #22374a
+253 248 234	IVL #fdf8ea
+235 224 197	IVM #ebe0c5
+199 184 151	IVD #c7b897
+149 138 115	IVX #958a73
+114 172 166	TLL #72aca6
+ 63 127 129	TLM #3f7f81
+ 42  86  98	TLD #2a5662
+196 248 255	CYL #c4f8ff
+ 63 210 244	CY #3fd2f4
+255 197 107	ORL #ffc56b
+242 138  30	OR #f28a1e
+180  86  25	ORD #b45619
+ 20  26  38	SHD #141a26 (alpha 96)

@@ -48,6 +48,8 @@ namespace LTC.Tests
 
             MonoBehaviour manager = FindBehaviour(managerTypeName);
             Assert.That(manager, Is.Not.Null, sceneName + " 找不到 " + managerTypeName);
+            // Pause behavior is tested after dismissing the optional entry teaching.
+            manager.GetType().GetMethod("CloseTutorial", BindingFlags.Public | BindingFlags.Instance)?.Invoke(manager, null);
 
             int checkpointTrials = GetField<int>(manager, "pauseCheckpointTrialCount");
             float checkpointTime = GetField<float>(manager, "pauseCheckpointTimeLeft");
@@ -104,8 +106,17 @@ namespace LTC.Tests
         {
             object list = GetField<object>(manager, "numberButtons");
             if (!(list is IEnumerable enumerable)) return null;
+            // An oversized sum choice ends the round and advances the checkpoint.
+            // Pick a genuine partial answer so this test exercises rollback.
+            var numbers = manager.GetType().Name == "NumberSumGameManager"
+                ? GetField<object>(manager, "buttonNumbers") as IDictionary : null;
+            int target = numbers != null ? GetField<int>(manager, "targetNumber") : 0;
             foreach (object item in enumerable)
-                if (item is Button button && button.gameObject.activeInHierarchy && button.interactable) return button;
+                if (item is Button button && button.gameObject.activeInHierarchy && button.interactable)
+                {
+                    if (numbers != null && (int)numbers[button] >= target) continue;
+                    return button;
+                }
             return null;
         }
 

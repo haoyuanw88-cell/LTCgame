@@ -9,7 +9,7 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
 {
     public bool IsAssessmentRunning => !gameEnded;
     public void RestartCurrentItemAfterPause() { }
-    public void CancelCurrentAssessment() { gameRunning = false; gameEnded = true; HideAllMoles(); StopAllCoroutines(); CognitiveAssessmentService.CancelGame(assessmentSessionId); assessmentSessionId = null; }
+    public void CancelCurrentAssessment() { gameRunning = false; gameEnded = true; if (tutorialView != null) tutorialView.SetActive(false); HideAllMoles(); StopAllCoroutines(); CognitiveAssessmentService.CancelGame(assessmentSessionId); assessmentSessionId = null; }
 
     [Header("MediaPipe")]
     public HandLandmarkerRunner handDataSource;
@@ -60,6 +60,13 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
 
     private bool gameRunning = false;
     private bool gameEnded = false;
+    private GameObject tutorialView;
+    public bool IsTutorialOpen => tutorialView != null && tutorialView.activeSelf;
+
+    public void CloseTutorial()
+    {
+        if (tutorialView != null) tutorialView.SetActive(false);
+    }
 
     void Start()
     {
@@ -88,6 +95,11 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         }
 
         UpdateScoreUI();
+        if (LTCGameSettings.TutorialsEnabled)
+        {
+            tutorialView = GopherTutorialView.Create(transform, CloseTutorial);
+            if (countdownText != null) countdownText.gameObject.SetActive(false);
+        }
         StartCoroutine(WaitCameraThenCountdown());
     }
 
@@ -113,6 +125,10 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
     IEnumerator WaitCameraThenCountdown()
     {
         gameRunning = false;
+
+        while (IsTutorialOpen) yield return null;
+        if (gameEnded) yield break;
+        if (countdownText != null) countdownText.gameObject.SetActive(true);
 
         float cameraWait = 0f;
         while (CognitiveGamePauseMenu.IsGamePaused || (handDataSource != null && !handDataSource.HasLatestResult && cameraWait < 8f))

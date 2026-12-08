@@ -48,6 +48,7 @@ public sealed class CognitiveGamePauseMenu : MonoBehaviour
                 "恢復到上一題完成時的剩餘時間，\n" +
                 "並重新產生相同難度的新題目。";
         }
+        if (pausePanel != null) LTCLocalizedText.BindTree(pausePanel.transform);
     }
 
     private void AddSettingsButton()

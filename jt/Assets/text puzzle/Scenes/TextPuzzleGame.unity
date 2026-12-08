@@ -1458,6 +1458,8 @@ MonoBehaviour:
   goldFrame: {fileID: 21300000, guid: aa4d01210cd0b4549a3a903cadfc68d3, type: 3}
   trueButtonSprite: {fileID: 21300000, guid: 6577c1b145be0d14c98804d7e41aaf70, type: 3}
   falseButtonSprite: {fileID: 21300000, guid: b68c9f666fb41d64dbfcef605627bc10, type: 3}
+  assistantAvatar: {fileID: 2800000, guid: b483f6d147d4eb24f838a213d2c16f7c, type: 3}
+  localModelName: gemma3:4b
 --- !u!1 &2015399754
 GameObject:
   m_ObjectHideFlags: 0

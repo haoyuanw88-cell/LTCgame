@@ -53023,7 +53023,207 @@ MonoBehaviour:
       m_MarkPositionAdjustment:
         m_XPositionAdjustment: -3.375
         m_YPositionAdjustment: 51.0625
-    m_MarkToMarkAdjustmentRecords: []
+    m_MarkToMarkAdjustmentRecords:
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9939
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -13.75
+        m_YPositionAdjustment: 35.4375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9940
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.4375
+        m_YPositionAdjustment: 32.8125
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9941
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 32.9375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9942
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 32.9375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9943
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.375
+        m_YPositionAdjustment: 32.375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9945
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.4375
+        m_YPositionAdjustment: 31.9375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9947
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -17.5
+        m_YPositionAdjustment: 32.3125
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9948
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 32.4375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9949
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -17.8125
+        m_YPositionAdjustment: 32.0625
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9950
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -18
+        m_YPositionAdjustment: 31.25
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9951
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -17.5
+        m_YPositionAdjustment: 31.4375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9953
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -16.625
+        m_YPositionAdjustment: 33.8125
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9965
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.9375
+        m_YPositionAdjustment: 32.0625
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9967
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: 11.375
+        m_YPositionAdjustment: 38.75
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9968
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: 11.375
+        m_YPositionAdjustment: 38.75
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9983
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 43.6875
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9984
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 43.6875
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9985
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.4375
+        m_YPositionAdjustment: 43.8125
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9987
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.4375
+        m_YPositionAdjustment: 43.9375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9988
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.375
+        m_YPositionAdjustment: 43.75
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9989
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 44.1875
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9990
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.375
+        m_YPositionAdjustment: 42.9375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9991
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -13
+        m_YPositionAdjustment: 32.9375
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9992
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -12.5
+        m_YPositionAdjustment: 42.8125
+    - m_BaseMarkGlyphID: 9970
+      m_BaseMarkGlyphAnchorPoint:
+        m_XCoordinate: 17.3125
+        m_YCoordinate: 46.3125
+      m_CombiningMarkGlyphID: 9994
+      m_CombiningMarkPositionAdjustment:
+        m_XPositionAdjustment: -17.875
+        m_YPositionAdjustment: 33.8125
   m_ShouldReimportFontFeatures: 0
   m_FallbackFontAssetTable: []
   m_FontWeightTable:

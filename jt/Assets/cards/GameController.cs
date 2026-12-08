@@ -84,6 +84,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
     private TMP_Text playerHealthText;
     private TMP_Text enemyHealthText;
     private GameObject teachingStage;
+    private LTCIllustratedTutorialView teachingView;
     private GameObject teachingPage1;
     private GameObject teachingPage2;
     private GameObject teachingCloseButton;
@@ -813,6 +814,11 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
         ShowBattleStatusText(!tutorialShowing);
         teachingPageIndex = 0;
         UpdateTeachingPage();
+        if (teachingView == null)
+            teachingView = LTCIllustratedTutorialView.Create(teachingStage.transform, "翻牌記憶教學",
+                new[] { teachingPage1.GetComponent<SpriteRenderer>(), teachingPage2.GetComponent<SpriteRenderer>() },
+                null, null, () => teachingText != null ? teachingText.text : "",
+                CloseTeachingUI, ShowNextTeachingPage, ShowPreviousTeachingPage);
     }
 
     private bool TryShowTeachingOnce()
@@ -831,6 +837,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
 
     private void FitTeachingLayout()
     {
+        if (teachingView != null) return;
         Camera camera = Camera.main;
         if (camera == null || !camera.orthographic || teachingStage == null) return;
         float height = camera.orthographicSize * 2f;
@@ -1070,6 +1077,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
 
     private void HandleTeachingPointerInput()
     {
+        if (teachingView != null) return;
         if (!tutorialShowing || teachingStage == null || !teachingStage.activeInHierarchy)
         {
             return;
@@ -1181,6 +1189,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
         Canvas[] canvases = teachingStage.GetComponentsInChildren<Canvas>(true);
         for (int i = 0; i < canvases.Length; i++)
         {
+            if (teachingView != null && canvases[i].transform.IsChildOf(teachingView.transform)) continue;
             canvases[i].overrideSorting = true;
             canvases[i].sortingOrder = teachingSortingOrder + 200 + i;
         }

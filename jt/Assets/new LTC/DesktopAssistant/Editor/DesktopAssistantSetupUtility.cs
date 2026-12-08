@@ -94,7 +94,7 @@ public static class DesktopAssistantSetupUtility
         RectTransform anchorRect = anchor.GetComponent<RectTransform>();
         SetRect(anchorRect, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
             new Vector2(390f, 450f), new Vector2(-40f, 40f));
-        anchor.GetComponent<Image>().raycastTarget = true;
+        anchor.GetComponent<Image>().raycastTarget = false;
         AssistantDragHandler drag = anchor.AddComponent<AssistantDragHandler>();
 
         GameObject bubble = CreatePanel(anchor.transform, "DialogueBubble", Color.white);

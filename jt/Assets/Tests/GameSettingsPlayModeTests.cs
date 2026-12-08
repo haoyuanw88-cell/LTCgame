@@ -30,6 +30,28 @@ namespace LTC.Tests
         private static void SetPreference(bool enabled) => TypeOf("LTCGameSettings")
             .GetProperty("TutorialsEnabled").SetValue(null, enabled);
 
+        private static IEnumerator LoadGopherForTutorialTest()
+        {
+            // Test teaching and countdown without requiring camera hardware/model files.
+            SceneManager.sceneLoaded += DisableGopherTracking;
+            try
+            {
+                SceneManager.LoadScene("gopher");
+                yield return null;
+                yield return null;
+            }
+            finally { SceneManager.sceneLoaded -= DisableGopherTracking; }
+        }
+
+        private static void DisableGopherTracking(Scene scene, LoadSceneMode mode)
+        {
+            foreach (var behaviour in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (behaviour != null && behaviour.gameObject.scene == scene && behaviour.GetType().Name == "HandLandmarkerRunner")
+                    behaviour.enabled = false;
+            var manager = Find("MoleManager");
+            manager.GetType().GetField("handDataSource").SetValue(manager, null);
+        }
+
         [SetUp]
         public void SavePreference()
         {
@@ -47,7 +69,7 @@ namespace LTC.Tests
             if (hadUnlockPreference) PlayerPrefs.SetInt(UnlockKey, previousUnlockPreference);
             else PlayerPrefs.DeleteKey(UnlockKey);
             PlayerPrefs.Save();
-            foreach (string type in new[] { "GameController", "PipeManager" })
+            foreach (string type in new[] { "GameController" })
                 TypeOf(type).GetField("tutorialShownThisSession", BindingFlags.NonPublic | BindingFlags.Static)
                     .SetValue(null, false);
         }
@@ -101,6 +123,267 @@ namespace LTC.Tests
         [UnityTest]
         public IEnumerator EnabledTutorialsStillGateAllGames() { yield return CheckGames(true); }
 
+        [UnityTest]
+        public IEnumerator IllustratedTutorialsPreserveContentAndNavigateWithTopLeftClose()
+        {
+            SetPreference(true);
+            foreach (var scene in new[] { "CardsGame", "PipeGame", "SupermarketGame" })
+            {
+                if (scene == "CardsGame")
+                    TypeOf("GameController").GetField("tutorialShownThisSession", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, false);
+                SceneManager.LoadScene(scene); yield return null; yield return null;
+                var game = Find(scene == "CardsGame" ? "GameController" : scene == "PipeGame" ? "PipeManager" : "SupermarketGame");
+                Call(Field(game, "levelSelection"), "PlaySelected"); yield return null; yield return null;
+                var view = (Component)Field(game, scene == "CardsGame" ? "teachingView" : "tutorialView");
+                Assert.IsNotNull(view, scene);
+                Assert.IsTrue(view.gameObject.activeInHierarchy, scene);
+                var sources = (SpriteRenderer[])Property(view, "Sources");
+                var pictures = view.GetComponentsInChildren<RawImage>(true);
+                Assert.AreEqual(scene == "SupermarketGame" ? 1 : 2, sources.Length);
+                Assert.AreEqual(sources.Length, pictures.Length);
+                for (int i = 0; i < sources.Length; i++)
+                {
+                    Assert.AreSame(sources[i].sprite.texture, pictures[i].texture, "Retain the original illustration asset.");
+                    Assert.IsFalse(sources[i].enabled, "Hide the old world-space artwork behind the new presentation.");
+                }
+                var close = (Button)Property(view, "CloseButton");
+                Assert.Less(((RectTransform)close.transform).anchorMax.x, .1f);
+                Assert.Greater(((RectTransform)close.transform).anchorMin.y, .85f);
+                Canvas.ForceUpdateCanvases();
+                var pointer = new UnityEngine.EventSystems.PointerEventData(UnityEngine.EventSystems.EventSystem.current)
+                { position = RectTransformUtility.WorldToScreenPoint(null, close.transform.position) };
+                var hits = new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>();
+                UnityEngine.EventSystems.EventSystem.current.RaycastAll(pointer, hits);
+                Assert.IsNotEmpty(hits);
+                Assert.AreSame(close, hits[0].gameObject.GetComponentInParent<Button>(), "The legacy level/pause controls must not cover Close.");
+                if (scene == "SupermarketGame")
+                {
+                    Assert.That(pictures[0].uvRect.width, Is.EqualTo(sources[0].sprite.rect.width / sources[0].sprite.texture.width).Within(.0001f));
+                    Assert.That(pictures[0].uvRect.height, Is.EqualTo(sources[0].sprite.rect.height / sources[0].sprite.texture.height).Within(.0001f), "Keep the full shopping illustration and all printed instructions.");
+                }
+                var caption = (Component)Property(view, "Caption");
+                if (scene != "SupermarketGame")
+                {
+                    string first = scene == "CardsGame"
+                        ? "每回合開始卡片會翻面" + Convert.ToSingle(Field(game, "previewSeconds")).ToString("0.#") + "秒"
+                        : "點擊旋轉水管";
+                    Assert.AreEqual(first, Property(caption, "text"));
+                    ((Button)Property(view, "NextButton")).onClick.Invoke(); yield return null;
+                    Assert.IsTrue(sources[1].gameObject.activeSelf);
+                    Assert.AreEqual(scene == "CardsGame" ? "配對成功卡牌可以繼續直到失敗，藍色是攻擊，紅色是回血" : "水管連到終點過關", Property(caption, "text"));
+                    ScreenCapture.CaptureScreenshot("Captures/tutorial-style-" + scene + "-page2.png"); yield return null;
+                    ((Button)Property(view, "PreviousButton")).onClick.Invoke(); yield return null;
+                    Assert.IsTrue(sources[0].gameObject.activeSelf);
+                    Assert.AreEqual(first, Property(caption, "text"));
+                }
+                ScreenCapture.CaptureScreenshot("Captures/tutorial-style-" + scene + ".png"); yield return null;
+                close.onClick.Invoke(); yield return null;
+                Assert.IsFalse(view.gameObject.activeInHierarchy);
+                Assert.IsTrue(scene == "CardsGame" ? (bool)Field(game, "gameFlowStarted") : (bool)Property(game, "IsAssessmentRunning"));
+                Call(game, "CancelCurrentAssessment");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StroopTeachingShowsCorrectChoicesAndWaitsForClose()
+        {
+            SetPreference(true);
+            SceneManager.LoadScene("js"); yield return null; yield return null;
+            var game = Find("ColorMatchStroopGameManager");
+            Assert.IsTrue((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsFalse((bool)Property(game, "IsAssessmentRunning"));
+            var view = (GameObject)Field(game, "tutorialView");
+            var pictures = view.GetComponentsInChildren<RawImage>();
+            Assert.AreEqual(3, pictures.Length);
+            foreach (var picture in pictures) Assert.IsNotNull(picture.texture);
+            var card = view.transform.Find("Input Blocker/Safe Area/Teaching Card");
+            var expectedMatches = new[] { false, true, false };
+            for (int i = 0; i < expectedMatches.Length; i++)
+            {
+                var example = card.Find("Example " + (i + 1));
+                var mark = example.Find("Answer Mark").GetComponents<Component>()
+                    .First(c => c.GetType().Name == "GopherTutorialMark");
+                Assert.AreEqual(expectedMatches[i], Field(mark, "isCheck"));
+                Assert.IsNull(example.Find("Different Answer"));
+                Assert.IsNull(example.Find("Same Answer"));
+            }
+            Call(game, "OnAnswerSelected", true);
+            yield return new WaitForSecondsRealtime(.15f);
+            Assert.AreEqual(0, Field(game, "questionCount"));
+            Assert.AreEqual(0, Field(game, "score"));
+            Assert.IsTrue(string.IsNullOrEmpty((string)Field(game, "assessmentSessionId")));
+            var close = view.GetComponentInChildren<Button>();
+            Assert.Less(((RectTransform)close.transform).anchorMax.x, .1f);
+            Assert.Greater(((RectTransform)close.transform).anchorMin.y, .85f);
+            close.onClick.Invoke();
+            Assert.IsFalse((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsTrue((bool)Property(game, "IsAssessmentRunning"));
+            Assert.That((float)Field(game, "timeLeft"), Is.EqualTo(60f).Within(.1f));
+            var session = (string)Field(game, "assessmentSessionId");
+            Assert.IsNotEmpty(session);
+            Call(game, "CloseTutorial");
+            Assert.AreEqual(session, Field(game, "assessmentSessionId"));
+            Call(game, "CancelCurrentAssessment");
+            SceneManager.LoadScene("js"); yield return null; yield return null;
+            game = Find("ColorMatchStroopGameManager");
+            Assert.IsTrue((bool)Property(game, "IsTutorialOpen"));
+            Call(game, "CancelCurrentAssessment");
+        }
+
+        [UnityTest]
+        public IEnumerator StroopSkipsTeachingWhenTutorialSettingIsDisabled()
+        {
+            yield return VerifyNumberVideoDisabled("js", "ColorMatchStroopGameManager");
+        }
+
+        [UnityTest]
+        public IEnumerator NumberSumVideoWaitsForCloseBeforeStartingAssessment()
+        {
+            yield return VerifyNumberVideoWaitsForClose("mb2", "NumberSumGameManager");
+        }
+
+        [UnityTest]
+        public IEnumerator NumberOrderVideoWaitsForCloseBeforeStartingAssessment()
+        {
+            yield return VerifyNumberVideoWaitsForClose("mb", "NumberOrderPoolGameManager");
+        }
+
+        private IEnumerator VerifyNumberVideoWaitsForClose(string sceneName, string managerType)
+        {
+            SetPreference(true);
+            SceneManager.LoadScene(sceneName); yield return null; yield return null;
+            var game = Find(managerType);
+            Assert.IsTrue((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsFalse((bool)Property(game, "IsAssessmentRunning"));
+            var view = (Component)Field(game, "tutorialView");
+            var player = Property(view, "Player");
+            Assert.IsNotNull(Property(player, "clip"));
+            Assert.IsTrue((bool)Property(player, "isLooping"));
+            float deadline = Time.realtimeSinceStartup + 10f;
+            while (!(bool)Property(player, "isPrepared") && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.IsTrue((bool)Property(player, "isPrepared"), "The bundled MP4 must prepare successfully.");
+            yield return new WaitForSecondsRealtime(.3f);
+            Assert.IsTrue((bool)Property(player, "isPlaying"));
+            Assert.Greater(Convert.ToInt64(Property(player, "frame")), 0, "The teaching must display moving video.");
+            Assert.IsTrue(string.IsNullOrEmpty((string)Field(game, "assessmentSessionId")));
+            Assert.AreEqual(0, Field(game, "trialIndex"));
+            var close = view.GetComponentInChildren<Button>();
+            Assert.Less(((RectTransform)close.transform).anchorMax.x, .1f, "Close belongs at the top left.");
+            Assert.Greater(((RectTransform)close.transform).anchorMin.y, .85f);
+            close.onClick.Invoke();
+            Assert.IsFalse((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsFalse((bool)Property(player, "isPlaying"));
+            Assert.IsTrue((bool)Property(game, "IsAssessmentRunning"));
+            Assert.That((float)Field(game, "timeLeft"), Is.EqualTo(60f).Within(.1f));
+            var session = (string)Field(game, "assessmentSessionId");
+            Assert.IsNotEmpty(session);
+            Call(game, "CloseTutorial");
+            Assert.AreEqual(session, Field(game, "assessmentSessionId"), "Repeated closing must not restart the game.");
+            Call(game, "CancelCurrentAssessment");
+            SceneManager.LoadScene(sceneName); yield return null; yield return null;
+            game = Find(managerType);
+            Assert.IsTrue((bool)Property(game, "IsTutorialOpen"));
+            Call(game, "CancelCurrentAssessment");
+        }
+
+        [UnityTest]
+        public IEnumerator NumberSumSkipsVideoWhenTutorialSettingIsDisabled()
+        {
+            yield return VerifyNumberVideoDisabled("mb2", "NumberSumGameManager");
+        }
+
+        [UnityTest]
+        public IEnumerator NumberOrderSkipsVideoWhenTutorialSettingIsDisabled()
+        {
+            yield return VerifyNumberVideoDisabled("mb", "NumberOrderPoolGameManager");
+        }
+
+        private IEnumerator VerifyNumberVideoDisabled(string sceneName, string managerType)
+        {
+            SetPreference(false);
+            SceneManager.LoadScene(sceneName); yield return null; yield return null;
+            var game = Find(managerType);
+            Assert.IsFalse((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsNull(Field(game, "tutorialView"));
+            Assert.IsTrue((bool)Property(game, "IsAssessmentRunning"));
+            Assert.IsNotEmpty((string)Field(game, "assessmentSessionId"));
+            Call(game, "CancelCurrentAssessment");
+        }
+
+        [UnityTest]
+        public IEnumerator GopherTutorialBlocksInputUntilCloseAndReturnsOnNewVisit()
+        {
+            SetPreference(true);
+            yield return LoadGopherForTutorialTest();
+            var game = Find("MoleManager");
+            Assert.IsTrue((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsFalse(((Component)Field(game, "countdownText")).gameObject.activeSelf);
+            var tutorial = (GameObject)Field(game, "tutorialView");
+            var pictures = tutorial.GetComponentsInChildren<RawImage>();
+            Assert.AreEqual(2, pictures.Length);
+            foreach (var picture in pictures) Assert.IsNotNull(picture.texture);
+            Call(game, "UpdateFromMediaPipe", Vector2.zero, true, false);
+            yield return new WaitForSecondsRealtime(.15f);
+            Assert.AreEqual(0, Field(game, "shotCount"));
+            Assert.IsFalse((bool)Field(game, "gameRunning"));
+            Assert.IsTrue(string.IsNullOrEmpty((string)Field(game, "assessmentSessionId")));
+            tutorial.GetComponentInChildren<Button>().onClick.Invoke();
+            yield return null;
+            Assert.IsFalse((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsTrue(((Component)Field(game, "countdownText")).gameObject.activeSelf);
+            Call(game, "CloseTutorial");
+            Call(game, "CancelCurrentAssessment");
+
+            yield return LoadGopherForTutorialTest();
+            game = Find("MoleManager");
+            Assert.IsTrue((bool)Property(game, "IsTutorialOpen"), "Teaching returns on a new scene visit.");
+            Call(game, "CancelCurrentAssessment");
+        }
+
+        [UnityTest]
+        public IEnumerator GopherSkipsTutorialWhenSettingIsDisabled()
+        {
+            SetPreference(false);
+            yield return LoadGopherForTutorialTest();
+            var game = Find("MoleManager");
+            Assert.IsFalse((bool)Property(game, "IsTutorialOpen"));
+            Assert.IsNull(Field(game, "tutorialView"));
+            Assert.IsTrue(((Component)Field(game, "countdownText")).gameObject.activeSelf);
+            Call(game, "CancelCurrentAssessment");
+        }
+
+        [UnityTest]
+        public IEnumerator PipeTutorialReturnsOnNewVisitWithoutRepeatingBetweenLevels()
+        {
+            SetPreference(true);
+            SceneManager.LoadScene("PipeGame"); yield return null; yield return null;
+            var game = Find("PipeManager");
+            var selection = Field(game, "levelSelection");
+            Call(selection, "PlaySelected"); yield return null;
+            Assert.IsTrue((bool)Property(game, "IsTutorialActive"));
+            Assert.IsTrue(((GameObject)Field(game, "tutorialFirstPage")).activeInHierarchy);
+            Assert.IsTrue(string.IsNullOrEmpty((string)Field(game, "assessmentSessionId")), "Teaching must not start the timed assessment.");
+            Call(game, "ShowNextTutorialPage");
+            Assert.IsTrue(((GameObject)Field(game, "tutorialSecondPage")).activeInHierarchy);
+            Call(game, "CloseTutorial");
+            Call(selection, "Open");
+            Call(selection, "PlaySelected"); yield return null;
+            Assert.IsFalse((bool)Property(game, "IsTutorialActive"), "Do not repeat teaching between levels in the same visit.");
+
+            SceneManager.LoadScene("GameScene"); yield return null; yield return null;
+            SetPreference(false);
+            SetPreference(true);
+            SceneManager.LoadScene("PipeGame"); yield return null; yield return null;
+            game = Find("PipeManager");
+            Call(Field(game, "levelSelection"), "PlaySelected"); yield return null;
+            Assert.IsTrue((bool)Property(game, "IsTutorialActive"), "An earlier visit must not override enabled teaching.");
+            Assert.IsTrue(((GameObject)Field(game, "tutorialFirstPage")).activeInHierarchy);
+            Assert.IsTrue(string.IsNullOrEmpty((string)Field(game, "assessmentSessionId")));
+            Call(game, "CloseTutorial");
+            Assert.IsNotEmpty((string)Field(game, "assessmentSessionId"));
+            Call(game, "CancelCurrentAssessment");
+        }
+
         private IEnumerator CheckGames(bool enabled)
         {
             SetPreference(enabled);
@@ -114,7 +397,6 @@ namespace LTC.Tests
 
             SceneManager.LoadScene("PipeGame"); yield return null; yield return null;
             game = Find("PipeManager");
-            game.GetType().GetField("tutorialShownThisSession", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, false);
             Call(Field(game, "levelSelection"), "PlaySelected"); yield return null;
             Assert.AreEqual(enabled, Property(game, "IsTutorialActive"), "Pipe tutorial");
             if (!enabled) Assert.IsNotEmpty((string)Field(game, "assessmentSessionId"), "Pipe game must start assessment when tutorial is skipped.");

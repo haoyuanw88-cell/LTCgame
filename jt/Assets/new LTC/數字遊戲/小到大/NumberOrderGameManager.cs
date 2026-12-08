@@ -75,8 +75,10 @@ public class NumberOrderPoolGameManager : MonoBehaviour, ICognitiveGamePauseTarg
     private int pauseCheckpointCorrectClicks;
     private int pauseCheckpointWrongClicks;
     private int pauseCheckpointRound;
+    private LTCVideoTutorialView tutorialView;
 
     public bool IsAssessmentRunning => isGameRunning;
+    public bool IsTutorialOpen => tutorialView != null && tutorialView.gameObject.activeSelf;
 
     void Start()
     {
@@ -86,6 +88,17 @@ public class NumberOrderPoolGameManager : MonoBehaviour, ICognitiveGamePauseTarg
         }
 
         HideAllButtons();
+        if (resultPanel != null) resultPanel.SetActive(false);
+        if (LTCGameSettings.TutorialsEnabled)
+            tutorialView = LTCVideoTutorialView.Create(transform, "數字由小到大教學", "NumberOrderTutorial", CloseTutorial);
+        else
+            StartGame();
+    }
+
+    public void CloseTutorial()
+    {
+        if (!IsTutorialOpen) return;
+        tutorialView.Hide();
         StartGame();
     }
 
@@ -106,6 +119,7 @@ public class NumberOrderPoolGameManager : MonoBehaviour, ICognitiveGamePauseTarg
 
     public void StartGame()
     {
+        if (tutorialView != null) tutorialView.Hide();
         if (!Mathf.Approximately(gameTime, 60f))
         {
             Debug.LogWarning("評估協定 3.0 固定正式測驗為 60 秒，已覆寫 Inspector 設定。");
@@ -348,6 +362,7 @@ private void BindResultReturnButton()
 
     public void CancelCurrentAssessment()
     {
+        if (tutorialView != null) tutorialView.Hide();
         isGameRunning = false;
         StopAllCoroutines();
         CognitiveAssessmentService.CancelGame(assessmentSessionId);

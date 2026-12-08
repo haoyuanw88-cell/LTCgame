@@ -41,6 +41,7 @@ public sealed class LTCGameTextAccessibility : MonoBehaviour
         {
             if (text == null || text.fontSize >= 30f || text.fontSize < 14f) continue;
             if (!text.gameObject.scene.IsValid() || text.gameObject.scene != gameObject.scene) continue;
+            if (text.TryGetComponent<LTCLocalizedText>(out var localized) && localized.IsAnnotated) continue;
             text.fontSize = 38f;
             text.enableAutoSizing = true;
             text.fontSizeMin = 30f;

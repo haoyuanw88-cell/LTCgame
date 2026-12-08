@@ -55,6 +55,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
     private int moveCount = 0;
     private float elapsedTime = 0f;
     private GameObject tutorialBackground;
+    private LTCIllustratedTutorialView tutorialView;
     private GameObject tutorialPreviousButton;
     private GameObject tutorialNextButton;
     private GameObject tutorialCloseButton;
@@ -64,18 +65,14 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
     private int trialIndex;
     private int randomSeed;
     private bool tutorialActive;
-    private static bool tutorialShownThisSession;
+    // Keep subsequent levels quiet, but show teaching again on a new scene visit.
+    // A static flag survives returning home and used to override the enabled setting.
+    private bool tutorialShownThisVisit;
     private bool endpointHintPendingAfterTutorial;
     private bool assessmentCompleted;
     private string assessmentSessionId;
 
     public bool IsTutorialActive => tutorialActive;
-
-    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetTutorialSession()
-    {
-        tutorialShownThisSession = false;
-    }
 
     void Start()
     {
@@ -326,7 +323,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
     {
         if (moveCountText != null)
         {
-            moveCountText.text = $"Moves: {moveCount}";
+            moveCountText.text = $"步數：{moveCount}";
         }
     }
 
@@ -337,7 +334,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
         {
             int minutes = Mathf.FloorToInt(elapsedTime / 60f);
             int seconds = Mathf.FloorToInt(elapsedTime % 60f);
-            timerText.text = string.Format("Time：{0:00}:{1:00}", minutes, seconds);
+            timerText.text = string.Format("時間：{0:00}:{1:00}", minutes, seconds);
         }
     }
 
@@ -511,10 +508,23 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
         tutorialCloseButton = FindTutorialObject(tutorialCloseButtonObjectName, "cross_0");
         tutorialFirstPage = FindTutorialObject(tutorialFirstPageObjectName, "10_0");
         tutorialSecondPage = FindTutorialObject(tutorialSecondPageObjectName, "11_0");
+        LTCSpriteLanguageCaption.Add(tutorialFirstPage != null ? tutorialFirstPage.GetComponent<SpriteRenderer>() : null,
+            new Rect(.03f, .14f, .94f, .22f), "點擊旋轉水管", Color.black, Color.white, 58);
+        var secondArtwork = tutorialSecondPage != null ? tutorialSecondPage.GetComponent<SpriteRenderer>() : null;
+        LTCSpriteLanguageCaption.Add(secondArtwork, new Rect(.01f, .14f, .98f, .22f),
+            "水管連到終點過關", Color.black, Color.white, 52);
+        LTCSpriteLanguageCaption.Add(secondArtwork, new Rect(.24f, .72f, .21f, .13f),
+            "終點", new Color32(137, 198, 107, 255), Color.white, 42);
 
         AddTutorialButtonListener(tutorialPreviousButton, ShowPreviousTutorialPage);
         AddTutorialButtonListener(tutorialNextButton, ShowNextTutorialPage);
         AddTutorialButtonListener(tutorialCloseButton, CloseTutorial);
+        if (tutorialView == null && tutorialBackground != null && tutorialFirstPage != null && tutorialSecondPage != null)
+            tutorialView = LTCIllustratedTutorialView.Create(tutorialBackground.transform, "旋轉接水管教學",
+                new[] { tutorialFirstPage.GetComponent<SpriteRenderer>(), tutorialSecondPage.GetComponent<SpriteRenderer>() },
+                new[] { new Rect(0, .47f, 1, .32f), new Rect(0, .44f, 1, .43f) },
+                new[] { "點擊旋轉水管", "水管連到終點過關" }, null,
+                CloseTutorial, ShowNextTutorialPage, ShowPreviousTutorialPage);
     }
 
     private GameObject FindTutorialObject(params string[] names)
@@ -591,7 +601,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
 
     private void ShowTutorial()
     {
-        if (!LTCGameSettings.TutorialsEnabled || tutorialShownThisSession)
+        if (!LTCGameSettings.TutorialsEnabled || tutorialShownThisVisit)
         {
             CloseTutorial();
             return;
@@ -603,7 +613,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
             return;
         }
 
-        tutorialShownThisSession = true;
+        tutorialShownThisVisit = true;
         tutorialActive = true;
         SetTutorialPage(0);
         CenterTutorial();
@@ -617,6 +627,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
     // The tutorial uses world-space sprites; follow the camera fitted to each board.
     public void CenterTutorial()
     {
+        if (tutorialView != null) return;
         if (!tutorialActive || tutorialBackground == null) return;
         Camera camera = Camera.main;
         SpriteRenderer background = tutorialBackground.GetComponent<SpriteRenderer>();
@@ -699,6 +710,7 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
 
     private void HandleTutorialInput()
     {
+        if (tutorialView != null) return;
         if (!tutorialActive || !TryGetPointerDownPosition(out Vector2 screenPosition))
         {
             return;

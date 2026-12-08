@@ -299,12 +299,10 @@ namespace LTCCognitiveAssessment
                                   (!domain.HasValue || session.result.primaryDomain == domain.Value) &&
                                   (string.IsNullOrEmpty(gameId) || session.gameId == gameId))
                 .ToList();
-            var currentProtocolSessions = matchingSessions
-                .Where(CognitiveScoring.IsCurrentTrendEligible)
-                .ToList();
-            var displayedSessions = currentProtocolSessions.Count > 0
-                ? currentProtocolSessions
-                : matchingSessions.Where(CognitiveScoring.IsLegacyHistoryVisible).ToList();
+            var displayedSessions = matchingSessions.Where(session =>
+                !float.IsNaN(session.result.performanceScore) &&
+                !float.IsInfinity(session.result.performanceScore) &&
+                session.result.performanceScore >= 0f && session.result.performanceScore <= 100f);
 
             var dailyGroups = displayedSessions
                 .Select(session => new

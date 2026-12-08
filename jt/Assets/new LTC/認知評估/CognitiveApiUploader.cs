@@ -243,7 +243,9 @@ void OnDestroy()
                         metricCode = metricCode,
                         value = metric.value,
                         domainCode = domainCode,
-                        qualityFlag = session.result.eligibleForTrend ? "valid" : "review"
+                        // Completed task scores are visible in play history; other metrics retain quality screening.
+                        qualityFlag = session.result.eligibleForTrend ||
+                            (session.completed && metric.key == "task_performance_index") ? "valid" : "review"
                     });
                 }
             }

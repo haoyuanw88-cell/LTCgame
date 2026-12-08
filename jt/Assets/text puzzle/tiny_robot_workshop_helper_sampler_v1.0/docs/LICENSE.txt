@@ -1,0 +1,51 @@
+Tiny Robot Workshop — Helper Robot (Free Sampler)
+Asset License, version 1.0
+
+Licensor: scratchmasterj21
+Contact: scratchmasterj21's itch.io page (https://scratchmasterj21.itch.io)
+
+By downloading or using the assets in this pack ("the Assets"), you agree
+to the terms below.
+
+1. WHAT YOU CAN DO
+   You get a non-exclusive, worldwide, perpetual license to use the
+   Assets in:
+   - games (free or commercial)
+   - apps and software
+   - videos, streams, trailers and other video content
+   You may use them in personal and commercial projects.
+
+2. MODIFICATIONS
+   You may edit, recolour, resize, animate, and otherwise modify the
+   Assets for use in your projects.
+
+3. CREDIT
+   Credit is optional but appreciated. Suggested credit:
+   "Helper Robot by scratchmasterj21 — Tiny Robot Workshop"
+
+4. WHAT YOU CANNOT DO
+   You may not:
+   a) sell, sublicense, share, or redistribute the Assets (modified or
+      unmodified) as standalone files, or as part of another asset pack,
+      sprite collection, template, or art library;
+   b) claim that you created the original Assets;
+   c) use the Assets, or anything based on them, as part of a logo or
+      trademark;
+   d) use the Assets in NFTs or other crypto-token projects.
+
+   Including the Assets inside a finished game, app, or video is allowed,
+   as long as people cannot easily take them out and reuse them as
+   standalone art.
+
+5. OWNERSHIP
+   scratchmasterj21 keeps all ownership of the Assets. This license is
+   non-exclusive: the same Assets may be licensed to other people.
+
+6. NO WARRANTY
+   The Assets are provided "as is", without warranty of any kind. The
+   licensor is not liable for any claim or damage arising from their use.
+
+7. ENDING THE LICENSE
+   If you break these terms, your license to use the Assets ends.
+   Projects you released before that, while following the terms,
+   are not affected.

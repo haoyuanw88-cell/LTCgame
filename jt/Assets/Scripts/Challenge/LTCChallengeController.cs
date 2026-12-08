@@ -74,6 +74,7 @@ public sealed class LTCChallengeController : MonoBehaviour
         ui.Text(root,"模式說明","挑戰紀錄獨立同步至雲端",20,.12f,.005f,.88f,.05f);
         intro=Overlay("開始挑戰", "認知遊戲 RUSH", "每關 10 秒，完成即攻擊敵人 1 點。\n失敗扣 1 點生命，3 點生命用完即結束。\n連續成功：倍率每關 +0.5，最高 ×5.0。\n攻擊 50 分，擊倒再加 100 分，皆乘目前倍率。\n卡牌先記憶、翻面，再開始倒數。", "開始挑戰", StartRun);
         pause=Overlay("暫停畫面","挑戰暫停","倒數與記憶展示已暫停。\n繼續後保留目前關卡與分數。","繼續挑戰",()=>SetPaused(false),showSettings:true);
+        LTCLocalizedText.BindTree(pause.transform);
         pause.SetActive(false);
     }
 

@@ -98,7 +98,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
     {
         Label(p,"Title","我的遊玩趨勢",38,.035f,.86f,.80f,.98f,true);
         summaryValues=new TMP_Text[3];
-        var summaryNames=new[]{"有效紀錄","完成遊戲","近七天參與"};
+        var summaryNames=new[]{"遊玩紀錄","完成遊戲","近七天參與"};
         for(int i=0;i<3;i++){var c=Panel(p,"SummaryCard"+i,colors[i],.01f+i*.335f,.61f,.33f+i*.335f,.845f);AddIcon(c,"Icon",navigationIcons[i==1?0:1],.045f,.15f,.24f,.85f);Label(c,"Name",summaryNames[i],24,.30f,.57f,.94f,.91f,true);summaryValues[i]=Label(c,"Value","—",34,.30f,.08f,.94f,.58f,true);}
         summary=Label(p,"Summary","全部遊戲",20,.035f,.495f,.26f,.60f);
         ButtonAt(p,"NextGame","切換遊戲",.26f,.51f,.43f,.60f,colors[1]);
@@ -233,6 +233,8 @@ public class LTCStatisticsPrototype : MonoBehaviour
     void RenderCloud()
     {
         if(pages==null||pages.Length<3)return;
+        var historyCaption=pages[0].transform.Find("SummaryCard0/Name")?.GetComponent<TMP_Text>();
+        if(historyCaption)historyCaption.text="遊玩紀錄";
         var refreshLabel=transform.Find("StatisticsPrototype/RefreshCloud/Label")?.GetComponent<TMP_Text>();if(refreshLabel){var service=identity as LTC.Identity.PlayerIdentityService;refreshLabel.text=service!=null&&service.RequiresGoogleSignIn?"Google 登入":"重新整理";}
         var values=Enumerable.Repeat(float.NaN,days).ToArray();
         if(cloud!=null){DateTime start;if(DateTime.TryParseExact(cloud.startDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out start)){foreach(var p in cloud.trend){DateTime date;if(DateTime.TryParseExact(p.date,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out date)){int i=(date-start).Days;if(i>=0&&i<days&&p.score>=0&&p.score<=100)values[i]=p.score;}}}}
@@ -246,7 +248,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
         var endCaption=pages[0].transform.Find("Today")?.GetComponent<TMP_Text>();if(endCaption)endCaption.text=rightDate;
         int count=values.Count(x=>!float.IsNaN(x));
         summaryValues[0].text=cloud==null?"—":count+" 天";summaryValues[1].text=cloud==null?"—":cloud.completed+" 場";summaryValues[2].text=cloud==null?"—":cloud.activeDays7+" 天";
-        trendStatus.text=cloud==null?(cloudError??"等待雲端資料"):count==0?(days<90?"這段期間沒有有效評分，可切換到 90 天查看較早紀錄。":"最近 90 天尚無有效評分；完成場次仍會計入。") :count==1?"雲端紀錄：目前只有一天有效評分，尚不足以判斷趨勢。":"雲端每日有效評分平均；不同遊戲及難度請審慎比較。";
+        trendStatus.text=cloud==null?(cloudError??"等待雲端資料"):count==0?(days<90?"這段期間沒有完成紀錄，可切換到 90 天查看較早紀錄。":"最近 90 天尚無完成遊戲的評分紀錄。") :count==1?"目前只有一天完成紀錄，尚不足以判斷趨勢。":"每日遊戲評分；包含已完成紀錄，不同遊戲及難度請審慎比較。";
         for(int i=0;i<3;i++)pages[0].transform.Find("Range"+i).GetComponent<Image>().color=new[]{7,30,90}[i]==days?teal:colors[0];
         for(int i=0;i<8;i++){var g=cloud?.games.FirstOrDefault(x=>x.gameCode==LTCStatisticsCloud.Codes[i]);gameCounts[i].text=cloud==null?"—":g==null||g.completed==0?"尚無紀錄":"完成 "+g.completed+" 場";}
         detail.text=cloud==null?(cloudError??"等待雲端資料"):"雲端累計完成場次；點選遊戲查看歷次表現。";

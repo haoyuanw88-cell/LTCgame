@@ -19,6 +19,11 @@ namespace LTC.DesktopAssistant
 
         void Start()
         {
+            // The transparent anchor is larger than the character and can cover game buttons.
+            // Child graphics still receive pointer events and bubble drag events to this handler.
+            Image anchorImage = GetComponent<Image>();
+            if (anchorImage != null) anchorImage.raycastTarget = false;
+
             if (dragTarget == null) dragTarget = transform as RectTransform;
             if (canvas == null) canvas = GetComponentInParent<Canvas>();
             if (canvasRect == null && canvas != null) canvasRect = canvas.transform as RectTransform;

@@ -74,17 +74,34 @@ public class ColorMatchStroopGameManager : MonoBehaviour, ICognitiveGamePauseTar
     private int pauseCheckpointScore;
     private int pauseCheckpointCorrectCount;
     private int pauseCheckpointWrongCount;
+    private GameObject tutorialView;
 
     public bool IsAssessmentRunning => isGameRunning;
+    public bool IsTutorialOpen => tutorialView != null && tutorialView.activeSelf;
 
     void Start()
     {
         SetupDefaultColorsIfEmpty();
+        if (resultPanel != null) resultPanel.SetActive(false);
+        if (LTCGameSettings.TutorialsEnabled)
+        {
+            if (correctButton != null) correctButton.gameObject.SetActive(false);
+            if (wrongButton != null) wrongButton.gameObject.SetActive(false);
+            tutorialView = LTCStroopTutorialView.Create(transform, CloseTutorial);
+        }
+        else StartGame();
+    }
+
+    public void CloseTutorial()
+    {
+        if (!IsTutorialOpen) return;
+        tutorialView.SetActive(false);
         StartGame();
     }
 
     public void StartGame()
     {
+        if (tutorialView != null) tutorialView.SetActive(false);
         if (!Mathf.Approximately(gameTime, 60f))
         {
             Debug.LogWarning("評估協定 3.0 固定正式測驗為 60 秒，已覆寫 Inspector 設定。");
@@ -355,6 +372,7 @@ private void BindResultReturnButton()
 
     public void CancelCurrentAssessment()
     {
+        if (tutorialView != null) tutorialView.SetActive(false);
         isGameRunning = false;
         CognitiveAssessmentService.CancelGame(assessmentSessionId);
         assessmentSessionId = null;

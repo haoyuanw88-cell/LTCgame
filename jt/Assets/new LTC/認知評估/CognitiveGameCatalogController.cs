@@ -226,6 +226,12 @@ public class CognitiveGameCatalogController : MonoBehaviour
         if (Application.isPlaying) BindExistingInterface();
     }
 
+    private void Start()
+    {
+        var canvas = transform.Find(CanvasName);
+        if (canvas != null) LTCLocalizedText.BindTree(canvas);
+    }
+
     private void OnEnable()
     {
         if (!Application.isPlaying) EnsureInterfaceExists();
@@ -966,9 +972,9 @@ private void BuildStatisticsPage(Transform parent)
     private void OpenDetails(GameDefinition game)
     {
         selectedGame = game;
-        detailDomain.text = game.domainTitle;
+        LTCLocalizedText.Set(detailDomain, game.domainTitle);
         detailDomain.color = game.experimental ? orangeColor : accentColor;
-        detailTitle.text = game.title;
+        LTCLocalizedText.Set(detailTitle, game.title);
         detailSummary.text = "主要觀察：\n" + game.summary;
         detailInstructions.text = "玩法：\n" + game.instructions;
         CognitiveProfile profile = CognitiveAssessmentService.BuildProfile();

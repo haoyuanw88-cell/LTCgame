@@ -52,7 +52,8 @@ public sealed class LTCChallengeEntry : MonoBehaviour
             LTCChallengeUI.Place(label.rectTransform,.06f,.08f,.94f,.30f);
         }
         else label=existing.GetComponent<TMP_Text>();
-        label.text=Application.isPlaying ? "歷史最高分："+LTCChallengeScores.Best(LTCChallengeScores.CurrentPlayerKey).ToString("N0")+" 分" : "歷史最高分：0 分";
+        string best = Application.isPlaying ? LTCChallengeScores.Best(LTCChallengeScores.CurrentPlayerKey).ToString("N0") : "0";
+        LTCLocalizedText.Set(label, "歷史最高分：" + best + " 分");
     }
     void Start()
     {

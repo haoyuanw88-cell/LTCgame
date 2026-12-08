@@ -79,12 +79,25 @@ public class NumberSumGameManager : MonoBehaviour, ICognitiveGamePauseTarget
     private int pauseCheckpointCompletedRounds;
     private int pauseCheckpointWrongClicks;
     private int pauseCheckpointRound;
+    private LTCVideoTutorialView tutorialView;
 
     public bool IsAssessmentRunning => isGameRunning;
+    public bool IsTutorialOpen => tutorialView != null && tutorialView.gameObject.activeSelf;
 
     void Start()
     {
         HideAllButtons();
+        if (resultPanel != null) resultPanel.SetActive(false);
+        if (LTCGameSettings.TutorialsEnabled)
+            tutorialView = LTCVideoTutorialView.Create(transform, "數字加總教學", "NumberSumTutorial", CloseTutorial);
+        else
+            StartGame();
+    }
+
+    public void CloseTutorial()
+    {
+        if (!IsTutorialOpen) return;
+        tutorialView.Hide();
         StartGame();
     }
 
@@ -105,6 +118,7 @@ public class NumberSumGameManager : MonoBehaviour, ICognitiveGamePauseTarget
 
     public void StartGame()
     {
+        if (tutorialView != null) tutorialView.Hide();
         if (!Mathf.Approximately(gameTime, 60f))
         {
             Debug.LogWarning("評估協定 3.0 固定正式測驗為 60 秒，已覆寫 Inspector 設定。");
@@ -451,6 +465,7 @@ private void BindResultReturnButton()
 
     public void CancelCurrentAssessment()
     {
+        if (tutorialView != null) tutorialView.Hide();
         isGameRunning = false;
         CognitiveAssessmentService.CancelGame(assessmentSessionId);
         assessmentSessionId = null;

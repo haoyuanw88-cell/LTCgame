@@ -11,6 +11,26 @@ namespace LTC.Tests
 {
     public sealed class SupermarketLevelsPlayModeTests
     {
+        private const string TutorialKey = "LTC_GameTutorialsEnabled";
+        private bool hadTutorialPreference;
+        private int previousTutorialPreference;
+
+        [SetUp]
+        public void EnableTutorialForTutorialAssertions()
+        {
+            hadTutorialPreference = PlayerPrefs.HasKey(TutorialKey);
+            previousTutorialPreference = PlayerPrefs.GetInt(TutorialKey);
+            PlayerPrefs.SetInt(TutorialKey, 1);
+        }
+
+        [TearDown]
+        public void RestoreTutorialPreference()
+        {
+            if (hadTutorialPreference) PlayerPrefs.SetInt(TutorialKey, previousTutorialPreference);
+            else PlayerPrefs.DeleteKey(TutorialKey);
+            PlayerPrefs.Save();
+        }
+
         private static Type T(string name) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(name)).First(t => t != null);
         private static object F(object obj, string name) => obj.GetType().GetField(name).GetValue(obj);
         private static object P(object obj, string name) => obj.GetType().GetProperty(name).GetValue(obj);

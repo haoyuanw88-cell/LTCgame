@@ -1,0 +1,887 @@
+{
+  "name": "Helper Robot",
+  "collection": "Tiny Robot Workshop",
+  "version": "1.0.0",
+  "frame_width": 48,
+  "frame_height": 48,
+  "total_animation_frames": 40,
+  "direction_order": [
+    "south",
+    "west",
+    "east",
+    "north"
+  ],
+  "ground_anchor": {
+    "x": 24,
+    "y": 44,
+    "note": "Pixel-edge coordinates inside each 48x48 cell: the bottom-centre point the robot stands on. Lowest boot pixels are on row y=43, centred on the line between columns 23 and 24."
+  },
+  "shadow": {
+    "included_in_character_art": false,
+    "separate_sheets": true,
+    "note": "Shadow sheets share the exact layout of their character sheets. Shadow pixels are #141a26 at alpha 96."
+  },
+  "sheets": {
+    "idle": {
+      "file": "sheets/helper_robot_idle.png",
+      "shadow_file": "shadows/helper_robot_idle_shadow.png",
+      "columns": 4,
+      "rows": 4,
+      "width": 192,
+      "height": 192,
+      "row_order": [
+        "idle_south",
+        "idle_west",
+        "idle_east",
+        "idle_north"
+      ]
+    },
+    "walk": {
+      "file": "sheets/helper_robot_walk.png",
+      "shadow_file": "shadows/helper_robot_walk_shadow.png",
+      "columns": 6,
+      "rows": 4,
+      "width": 288,
+      "height": 192,
+      "row_order": [
+        "walk_south",
+        "walk_west",
+        "walk_east",
+        "walk_north"
+      ]
+    },
+    "all": {
+      "file": "sheets/helper_robot_all.png",
+      "shadow_file": "shadows/helper_robot_all_shadow.png",
+      "columns": 6,
+      "rows": 8,
+      "width": 288,
+      "height": 384,
+      "row_order": [
+        "idle_south",
+        "idle_west",
+        "idle_east",
+        "idle_north",
+        "walk_south",
+        "walk_west",
+        "walk_east",
+        "walk_north"
+      ],
+      "unused_transparent_cells": [
+        {
+          "x": 192,
+          "y": 0,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 240,
+          "y": 0,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 192,
+          "y": 48,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 240,
+          "y": 48,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 192,
+          "y": 96,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 240,
+          "y": 96,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 192,
+          "y": 144,
+          "w": 48,
+          "h": 48
+        },
+        {
+          "x": 240,
+          "y": 144,
+          "w": 48,
+          "h": 48
+        }
+      ],
+      "note": "Columns 4-5 of the four idle rows are empty padding, not animation frames."
+    }
+  },
+  "trimmed": false,
+  "rotated": false,
+  "animations": {
+    "idle_south": {
+      "animation": "idle",
+      "direction": "south",
+      "loop": true,
+      "frame_count": 4,
+      "durations_ms": [
+        400,
+        400,
+        120,
+        400
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_idle_south_00.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_south_01.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_south_02.png",
+          "duration_ms": 120,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_south_03.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "idle_west": {
+      "animation": "idle",
+      "direction": "west",
+      "loop": true,
+      "frame_count": 4,
+      "durations_ms": [
+        400,
+        400,
+        120,
+        400
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_idle_west_00.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_west_01.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_west_02.png",
+          "duration_ms": 120,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_west_03.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "idle_east": {
+      "animation": "idle",
+      "direction": "east",
+      "loop": true,
+      "frame_count": 4,
+      "durations_ms": [
+        400,
+        400,
+        120,
+        400
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_idle_east_00.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_east_01.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_east_02.png",
+          "duration_ms": 120,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_east_03.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "idle_north": {
+      "animation": "idle",
+      "direction": "north",
+      "loop": true,
+      "frame_count": 4,
+      "durations_ms": [
+        400,
+        400,
+        120,
+        400
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_idle_north_00.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_north_01.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_north_02.png",
+          "duration_ms": 120,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_idle_north_03.png",
+          "duration_ms": 400,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "walk_south": {
+      "animation": "walk",
+      "direction": "south",
+      "loop": true,
+      "frame_count": 6,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_walk_south_00.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 192,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_south_01.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 192,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_south_02.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 192,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_south_03.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 192,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_south_04.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 192,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 192,
+            "y": 192,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_south_05.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 240,
+            "y": 0,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 240,
+            "y": 192,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "walk_west": {
+      "animation": "walk",
+      "direction": "west",
+      "loop": true,
+      "frame_count": 6,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_walk_west_00.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 240,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_west_01.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 240,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_west_02.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 240,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_west_03.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 240,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_west_04.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 192,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 192,
+            "y": 240,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_west_05.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 240,
+            "y": 48,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 240,
+            "y": 240,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "walk_east": {
+      "animation": "walk",
+      "direction": "east",
+      "loop": true,
+      "frame_count": 6,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_walk_east_00.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 288,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_east_01.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 288,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_east_02.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 288,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_east_03.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 288,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_east_04.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 192,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 192,
+            "y": 288,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_east_05.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 240,
+            "y": 96,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 240,
+            "y": 288,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    },
+    "walk_north": {
+      "animation": "walk",
+      "direction": "north",
+      "loop": true,
+      "frame_count": 6,
+      "durations_ms": [
+        100,
+        100,
+        100,
+        100,
+        100,
+        100
+      ],
+      "frames": [
+        {
+          "file": "frames/helper_robot_walk_north_00.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 0,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 0,
+            "y": 336,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_north_01.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 48,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 48,
+            "y": 336,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_north_02.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 96,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 96,
+            "y": 336,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_north_03.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 144,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 144,
+            "y": 336,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_north_04.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 192,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 192,
+            "y": 336,
+            "w": 48,
+            "h": 48
+          }
+        },
+        {
+          "file": "frames/helper_robot_walk_north_05.png",
+          "duration_ms": 100,
+          "rect_in_sheet": {
+            "x": 240,
+            "y": 144,
+            "w": 48,
+            "h": 48
+          },
+          "rect_in_all": {
+            "x": 240,
+            "y": 336,
+            "w": 48,
+            "h": 48
+          }
+        }
+      ]
+    }
+  }
+}

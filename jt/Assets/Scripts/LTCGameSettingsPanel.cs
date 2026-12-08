@@ -10,6 +10,8 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private TMP_Text stateLabel;
     private Toggle unlockLevelsToggle;
     private TMP_Text unlockLevelsState;
+    private Button languageButton;
+    private TMP_Text languageLabel;
     private TMP_Text savedLabel;
     private Button entry;
     private Button back;
@@ -107,6 +109,8 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         tutorialToggle.onValueChanged.AddListener(SetTutorialsEnabled);
         unlockLevelsToggle.onValueChanged.RemoveListener(SetUnlockAllLevels);
         unlockLevelsToggle.onValueChanged.AddListener(SetUnlockAllLevels);
+        languageButton.onClick.RemoveListener(SwitchLanguage);
+        languageButton.onClick.AddListener(SwitchLanguage);
         musicSlider.onValueChanged.RemoveListener(SetMusicVolume);
         musicSlider.onValueChanged.AddListener(SetMusicVolume);
         effectsSlider.onValueChanged.RemoveListener(SetEffectsVolume);
@@ -117,6 +121,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         confirmResetButton.onClick.AddListener(RestoreDefaultSettings);
         cancelResetButton.onClick.RemoveListener(CancelResetConfirmation);
         cancelResetButton.onClick.AddListener(CancelResetConfirmation);
+        LTCLocalizedText.BindTree(page.transform);
         RefreshSetting();
     }
 
@@ -124,7 +129,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     {
         resetConfirmation.SetActive(false);
         RefreshSetting();
-        savedLabel.text = "變更後自動儲存，下次開啟遊戲也會保留。";
+        LTCLocalizedText.Set(savedLabel, "變更後自動儲存，下次開啟遊戲也會保留。");
         page.transform.SetAsLastSibling();
         page.SetActive(true);
         if (pauseControls != null) pauseControls.SetActive(false);
@@ -146,27 +151,45 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     {
         LTCGameSettings.TutorialsEnabled = enabled;
         RefreshSetting();
-        savedLabel.text = enabled ? "已儲存：遊戲教學已開啟。" : "已儲存：遊戲教學已關閉。";
+        LTCLocalizedText.Set(savedLabel, enabled ? "已儲存：遊戲教學已開啟。" : "已儲存：遊戲教學已關閉。");
     }
 
     private void RefreshSetting()
     {
         RefreshVolumes();
+        languageLabel.text = LTCGameLanguage.Current switch
+        {
+            LTCGameLanguageMode.MandarinWithZhuyin => "華語＋注音",
+            LTCGameLanguageMode.Taiwanese => "台語",
+            _ => "華語"
+        };
         RefreshToggle(tutorialToggle, stateLabel, LTCGameSettings.TutorialsEnabled);
         RefreshToggle(unlockLevelsToggle, unlockLevelsState, LTCGameSettings.UnlockAllLevels);
+    }
+
+    private void SwitchLanguage()
+    {
+        LTCGameLanguage.Current = LTCGameLanguage.Current switch
+        {
+            LTCGameLanguageMode.Mandarin => LTCGameLanguageMode.MandarinWithZhuyin,
+            LTCGameLanguageMode.MandarinWithZhuyin => LTCGameLanguageMode.Taiwanese,
+            _ => LTCGameLanguageMode.Mandarin
+        };
+        RefreshSetting();
+        LTCLocalizedText.Set(savedLabel, "語言設定已儲存。", "語言的設定存起來矣。");
     }
 
     private void SetUnlockAllLevels(bool enabled)
     {
         LTCGameSettings.UnlockAllLevels = enabled;
         RefreshSetting();
-        savedLabel.text = enabled ? "已儲存：所有關卡皆可遊玩。" : "已儲存：依照通關進度解鎖。";
+        LTCLocalizedText.Set(savedLabel, enabled ? "已儲存：所有關卡皆可遊玩。" : "已儲存：依照通關進度解鎖。");
     }
 
     private static void RefreshToggle(Toggle toggle, TMP_Text label, bool enabled)
     {
         toggle.SetIsOnWithoutNotify(enabled);
-        label.text = enabled ? "開啟" : "關閉";
+        LTCLocalizedText.Set(label, enabled ? "開啟" : "關閉");
         toggle.GetComponent<Image>().color = enabled
             ? new Color(.71f, .85f, .57f) : new Color(.82f, .81f, .77f);
     }
@@ -182,8 +205,23 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
             else DestroyImmediate(description.gameObject);
         }
         Place((RectTransform)card.Find("標題"), .06f, .80f, .94f, .97f);
-        Place((RectTransform)card.Find("教學標題"), .08f, .63f, .65f, .78f);
-        Place((RectTransform)card.Find("遊戲教學開關"), .70f, .63f, .92f, .78f);
+        Place((RectTransform)card.Find("教學標題"), .08f, .51f, .65f, .64f);
+        Place((RectTransform)card.Find("遊戲教學開關"), .70f, .51f, .92f, .64f);
+        var language = card.Find("語言按鈕");
+        if (language == null)
+        {
+            Text(card, "語言標題", "語言", 32, .08f, .66f, .65f, .79f, TextAlignmentOptions.Left, true);
+            var button = Panel(card, "語言按鈕", new Color(.80f, .89f, .91f), .70f, .66f, .92f, .79f);
+            languageButton = button.AddComponent<Button>();
+            languageButton.targetGraphic = button.GetComponent<Image>();
+            languageLabel = Text(button.transform, "目前語言", "", 30,
+                .04f, .04f, .96f, .96f, TextAlignmentOptions.Center, true);
+        }
+        else
+        {
+            languageButton = language.GetComponent<Button>();
+            languageLabel = language.Find("目前語言").GetComponent<TMP_Text>();
+        }
         var unlockSwitch = card.Find("解鎖所有關卡開關");
         if (unlockSwitch == null)
         {
@@ -201,8 +239,10 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
             unlockLevelsToggle = unlockSwitch.GetComponent<Toggle>();
             unlockLevelsState = unlockSwitch.Find("狀態").GetComponent<TMP_Text>();
         }
-        CreateVolumeRow(card, "背景音樂", .26f);
-        CreateVolumeRow(card, "音效", .07f);
+        Place((RectTransform)card.Find("解鎖關卡標題"), .08f, .36f, .65f, .49f);
+        Place((RectTransform)unlockLevelsToggle.transform, .70f, .36f, .92f, .49f);
+        CreateVolumeRow(card, "背景音樂", .20f);
+        CreateVolumeRow(card, "音效", .04f);
         musicSlider = card.Find("背景音樂/滑桿").GetComponent<Slider>();
         effectsSlider = card.Find("音效/滑桿").GetComponent<Slider>();
         musicPercentage = card.Find("背景音樂/百分比").GetComponent<TMP_Text>();
@@ -250,8 +290,9 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
             cancelResetButton = overlay.Find("確認卡片/取消").GetComponent<Button>();
             confirmResetButton = overlay.Find("確認卡片/確認恢復").GetComponent<Button>();
         }
-        resetConfirmation.transform.Find("確認卡片/說明").GetComponent<TMP_Text>().text =
-            "背景音樂：18%　音效：45%\n遊戲教學：開啟　解鎖所有關卡：關閉\n\n玩家資料與遊戲進度都會保留。";
+        LTCLocalizedText.Set(resetConfirmation.transform.Find("確認卡片/說明").GetComponent<TMP_Text>(),
+            "背景音樂：18%　音效：45%\n遊戲教學：開啟　解鎖所有關卡：關閉\n\n玩家資料與遊戲進度都會保留。",
+            "背景音樂：18%　音效：45%\n遊戲玩法：拍開　解鎖逐關：關起來\n\n玩家資料佮遊戲進度攏會留咧。");
     }
 
     private void OpenResetConfirmation()
@@ -274,7 +315,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         LTCGameSettings.RestoreDefaults();
         RefreshSetting();
         CancelResetConfirmation();
-        savedLabel.text = "已恢復預設設定並儲存。";
+        LTCLocalizedText.Set(savedLabel, "已恢復預設設定並儲存。");
     }
 
     private void CreateVolumeRow(Transform card, string name, float bottom)
@@ -282,13 +323,13 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         var existing = card.Find(name);
         if (existing != null)
         {
-            Place((RectTransform)existing, .08f, bottom, .94f, bottom + .17f);
+            Place((RectTransform)existing, .08f, bottom, .94f, bottom + .14f);
             return;
         }
         var rowObject = new GameObject(name, typeof(RectTransform));
         rowObject.transform.SetParent(card, false);
         var row = rowObject.GetComponent<RectTransform>();
-        Place(row, .08f, bottom, .94f, bottom + .17f);
+        Place(row, .08f, bottom, .94f, bottom + .14f);
         Text(row, "標籤", name, 32, 0, 0, .26f, 1, TextAlignmentOptions.Left, true);
         Text(row, "百分比", "", 30, .85f, 0, 1, 1, TextAlignmentOptions.Right, true);
         var track = Panel(row, "滑桿", Color.clear, .28f, 0, .82f, 1);
@@ -325,14 +366,18 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void SetMusicVolume(float percent)
     {
         LTC.Audio.LTCGameAudio.EnsureInstance().SetMusicVolume(percent / 100f);
-        RefreshVolumes(); savedLabel.text = "已儲存：背景音樂 " + musicPercentage.text;
+        RefreshVolumes();
+        LTCLocalizedText.Set(savedLabel, "已儲存：背景音樂 " + musicPercentage.text,
+            "存起來矣：背景音樂 " + musicPercentage.text);
     }
 
     private void SetEffectsVolume(float percent)
     {
         var audio = LTC.Audio.LTCGameAudio.EnsureInstance();
         audio.SetEffectsVolume(percent / 100f);
-        RefreshVolumes(); savedLabel.text = "已儲存：音效 " + effectsPercentage.text;
+        RefreshVolumes();
+        LTCLocalizedText.Set(savedLabel, "已儲存：音效 " + effectsPercentage.text,
+            "存起來矣：音效 " + effectsPercentage.text);
         audio.PlayTap();
     }
 
