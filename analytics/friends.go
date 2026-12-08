@@ -7,7 +7,7 @@ import (
 )
 
 type FriendQuery struct { Name string `query:"name"` }
-type FriendEntry struct { ID string; Name string; Status string }
+type FriendEntry struct { ID string; Name string; Avatar string; Status string }
 type FriendDirectory struct { Players []FriendEntry }
 type FriendAction struct { ID string; Action string }
 type FriendSummary struct { Completed int; ActiveDays int }
@@ -16,8 +16,8 @@ type FriendSummary struct { Completed int; ActiveDays int }
 func FindFriends(ctx context.Context,p *FriendQuery)(*FriendDirectory,error){
  me,e:=currentPlayerID(); if e!=nil{return nil,e}
  q:=strings.TrimSpace(p.Name)
- rows,e:=db.Query(ctx,`SELECT p.p_id,coalesce(p.p_name,''),CASE WHEN f.accepted THEN 'friend' WHEN f.sender=$1 THEN 'sent' WHEN f.recipient=$1 THEN 'received' ELSE 'none' END FROM player p LEFT JOIN player_friendship f ON (f.sender=$1 AND f.recipient=p.p_id) OR (f.recipient=$1 AND f.sender=p.p_id) WHERE p.p_id<>$1 AND (($2='' AND f.sender IS NOT NULL) OR ($2<>'' AND (p.p_id=upper($2) OR lower(p.p_name)=lower($2)))) ORDER BY p.p_id LIMIT 100`,me,q); if e!=nil{return nil,e}; defer rows.Close()
- out:=&FriendDirectory{Players:[]FriendEntry{}}; for rows.Next(){var f FriendEntry;if e=rows.Scan(&f.ID,&f.Name,&f.Status);e!=nil{return nil,e};out.Players=append(out.Players,f)};return out,rows.Err()
+ rows,e:=db.Query(ctx,`SELECT p.p_id,coalesce(p.p_name,''),coalesce(p.avatar,'cat'),CASE WHEN f.accepted THEN 'friend' WHEN f.sender=$1 THEN 'sent' WHEN f.recipient=$1 THEN 'received' ELSE 'none' END FROM player p LEFT JOIN player_friendship f ON (f.sender=$1 AND f.recipient=p.p_id) OR (f.recipient=$1 AND f.sender=p.p_id) WHERE p.p_id<>$1 AND (($2='' AND f.sender IS NOT NULL) OR ($2<>'' AND (p.p_id=upper($2) OR lower(p.p_name)=lower($2)))) ORDER BY p.p_id LIMIT 100`,me,q); if e!=nil{return nil,e}; defer rows.Close()
+ out:=&FriendDirectory{Players:[]FriendEntry{}}; for rows.Next(){var f FriendEntry;if e=rows.Scan(&f.ID,&f.Name,&f.Avatar,&f.Status);e!=nil{return nil,e};out.Players=append(out.Players,f)};return out,rows.Err()
 }
 
 //encore:api auth method=POST path=/api/v1/friends/action
