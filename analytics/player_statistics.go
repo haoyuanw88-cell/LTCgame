@@ -85,7 +85,7 @@ func loadPlayerStatistics(ctx context.Context, id string, days int, game string,
 	end := now.UTC().Format("2006-01-02")
 	start := now.UTC().AddDate(0, 0, 1-days).Format("2006-01-02")
 	r := &PlayerStatisticsResponse{Days: days, GameCode: game, StartDate: start, EndDate: end, DateBasis: "UTC", Games: []PlayerGameCount{}, Trend: []PlayerTrendPoint{}, Cohort: PlayerCohort{Status: "select_game", MinimumPlayers: 10, Bins: []int{}}}
-	rows, err := db.Query(ctx, `SELECT game_cd, COUNT(*) FROM game_session WHERE p_id=$1 GROUP BY game_cd ORDER BY game_cd`, id)
+	rows, err := db.Query(ctx, `SELECT s.game_cd, COUNT(*) FROM game_session s WHERE s.p_id=$1 AND EXISTS (SELECT 1 FROM metric m WHERE m.s_id=s.s_id AND `+validHistoryMetric+`) GROUP BY s.game_cd ORDER BY s.game_cd`, id)
 	if err != nil {
 		return nil, err
 	}
