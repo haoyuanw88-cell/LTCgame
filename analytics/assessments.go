@@ -155,6 +155,9 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 			continue
 		}
 		valid := strings.EqualFold(strings.TrimSpace(metric.QualityFlag), "valid")
+		if metricCode == "TPI" && (!valid || metric.Value < 0 || metric.Value > 100) {
+			continue
+		}
 		if _, err = tx.Exec(ctx, `
 			INSERT INTO metric (s_id, dmn_cd, metric_cd, m_val, valid_yn, calc_ver)
 			VALUES ($1, $2, $3, $4, $5, $6)
