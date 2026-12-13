@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using LTC.Identity;
 using UnityEngine;
 
 [Serializable]
@@ -53,6 +55,9 @@ public static class LTCPetCollectionService
     static readonly Dictionary<string, Sprite[]> UnifiedCache = new Dictionary<string, Sprite[]>();
     static readonly Dictionary<Sprite, Bounds> VisibleBoundsCache = new Dictionary<Sprite, Bounds>();
     static readonly Dictionary<Sprite, float> HeadWidthCache = new Dictionary<Sprite, float>();
+    static readonly HashSet<string> CloudOwned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    static bool cloudLoaded;
+    static int cloudTickets;
     static Texture2D CachedPetSheet;
     static Color32[] CachedPetPixels;
 
@@ -68,6 +73,7 @@ public static class LTCPetCollectionService
         HeadWidthCache.Clear();
         CachedPetSheet = null;
         CachedPetPixels = null;
+        ClearCloudState();
     }
 
     // Pixel-accurate cell boundaries measured from the 1536 x 1024 source sheet.
@@ -91,16 +97,77 @@ public static class LTCPetCollectionService
     public static event Action Changed;
 
     public static IReadOnlyList<LTCPetDefinition> AllPets => Catalog;
-    public static int FreeTickets => PlayerPrefs.GetInt(FreeTicketKey, 0);
+    public static int FreeTickets => PlayerIdentityService.Current.IsReady && cloudLoaded
+        ? cloudTickets : PlayerPrefs.GetInt(FreeTicketKey, 0);
     public static int OwnedCount => Catalog.Count(pet => IsOwned(pet.id));
 
     public static bool IsOwned(string petId)
     {
         if (string.IsNullOrWhiteSpace(petId)) return false;
+        if (PlayerIdentityService.Current.IsReady)
+            return cloudLoaded && CloudOwned.Contains(petId);
         if (PlayerPrefs.GetInt(OwnedPrefix + petId, 0) == 1) return true;
 
         bool starter = petId == "rabbit" || petId == "cat";
         return starter && PlayerPrefs.GetInt(StarterPetsClearedKey, 0) == 0;
+    }
+
+    public static void ClearCloudState()
+    {
+        cloudLoaded = false;
+        cloudTickets = 0;
+        CloudOwned.Clear();
+        Changed?.Invoke();
+    }
+
+    public static void ApplyCloudSave(CloudSaveSnapshot snapshot)
+    {
+        CloudOwned.Clear();
+        if (snapshot != null)
+            foreach (CloudPet pet in snapshot.pets ?? Array.Empty<CloudPet>())
+                CloudOwned.Add(PetIdFromItemCode(pet.itemCode));
+        cloudTickets = snapshot == null ? 0 : snapshot.petTickets;
+        cloudLoaded = snapshot != null;
+        Changed?.Invoke();
+    }
+
+    public static void SetCloudTickets(int tickets)
+    {
+        cloudTickets = Mathf.Max(0, tickets);
+        cloudLoaded = true;
+        Changed?.Invoke();
+    }
+
+    public static LTCPetDrawResult ApplyCloudDraw(CloudPetDrawResult result)
+    {
+        if (result == null) return Failed("雲端寵物資料無法讀取");
+        string id = PetIdFromItemCode(result.itemCode);
+        LTCPetDefinition pet = Catalog.FirstOrDefault(value => value.id == id);
+        if (pet == null) return Failed("伺服器回傳了未知的寵物");
+        CloudOwned.Add(id);
+        cloudLoaded = true;
+        cloudTickets = Mathf.Max(0, result.tickets);
+        PetHungerService.ApplyCloudPet(id, result.food, result.fedAt);
+        CoinData.SetCoins(result.balance);
+        Changed?.Invoke();
+        return new LTCPetDrawResult { success = true, pet = pet, usedFreeTicket = result.usedTicket,
+            message = "恭喜獲得「" + pet.displayName + "」！" };
+    }
+
+    public static string ItemCode(string petId) => "P_" + (petId ?? string.Empty).Replace("_", string.Empty).ToUpperInvariant();
+
+    public static string CreateOperationId()
+    {
+        var bytes = new byte[4];
+        using (var generator = RandomNumberGenerator.Create()) generator.GetBytes(bytes);
+        return "P" + (BitConverter.ToUInt32(bytes, 0) % 100000000u).ToString("D8");
+    }
+
+    static string PetIdFromItemCode(string code)
+    {
+        string compact = (code ?? string.Empty).Trim().ToLowerInvariant();
+        if (compact.StartsWith("p_")) compact = compact.Substring(2);
+        return compact == "snowferret" ? "snow_ferret" : compact;
     }
 
     public static IReadOnlyList<LTCPetDefinition> GetOwnedPets()
@@ -110,6 +177,7 @@ public static class LTCPetCollectionService
 
     public static int ResetOwnedPetsForTesting()
     {
+        if (PlayerIdentityService.Current.IsReady) return 0;
         int removed = OwnedCount;
         foreach (LTCPetDefinition pet in Catalog)
             PlayerPrefs.DeleteKey(OwnedPrefix + pet.id);
@@ -159,6 +227,7 @@ public static class LTCPetCollectionService
         PlayerPrefs.SetInt(FreeTicketKey, FreeTickets + 1);
         PlayerPrefs.Save();
         Changed?.Invoke();
+        PetCloudSyncService.ClaimStarterTicket();
         return true;
     }
 

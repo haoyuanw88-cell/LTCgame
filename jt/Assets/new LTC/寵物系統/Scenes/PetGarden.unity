@@ -977,6 +977,8 @@ MonoBehaviour:
   dragSpeed: 1
   ignorePointerOverUI: 1
   visibleGrassFraction: 0.85
+  minimumOrthographicSize: 2.4
+  zoomStep: 0.55
 --- !u!114 &1148340851
 MonoBehaviour:
   m_ObjectHideFlags: 0

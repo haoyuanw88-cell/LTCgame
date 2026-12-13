@@ -378,13 +378,16 @@ public sealed class PetGardenPanels : MonoBehaviour
 
     void Feed(string id)
     {
-        PetHungerService.TryFeed(id, out string message);
-        footer.text = message;
-        RefreshStatusLabels();
+        StartCoroutine(PetHungerService.FeedCloud(id, (success, message) =>
+        {
+            footer.text = message;
+            RefreshStatusLabels();
+        }));
     }
 
     void HandlePetClick()
     {
+        if(GardenFurnitureController.Editing){pointerStarted=false;return;}
         if(PetCollectionBook.ModalOpen){pointerStarted=false;return;}
         if (overlay == null || overlay.activeSelf) { pointerStarted = false; return; }
         bool down = false, up = false;
@@ -451,10 +454,15 @@ public sealed class PetGardenPanels : MonoBehaviour
         no.onClick.AddListener(() => overlay.SetActive(false));
         yes.onClick.AddListener(() =>
         {
-            bool success = PetHungerService.TryFeed(id, out string message);
-            question.text = message;
-            if (success) { yes.interactable = false; yesText.text = "已餵食"; }
-            noText.text = "返回花園";
+            yes.interactable = false;
+            StartCoroutine(PetHungerService.FeedCloud(id, (success, message) =>
+            {
+                question.text = message;
+                if (success) yesText.text = "已餵食";
+                else { yes.interactable = true; yesText.text = "再試一次"; }
+                noText.text = "返回花園";
+                RefreshStatusLabels();
+            }));
         });
     }
 

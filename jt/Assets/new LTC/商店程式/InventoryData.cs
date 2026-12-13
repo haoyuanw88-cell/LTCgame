@@ -52,6 +52,9 @@ public static class InventoryData
         if (string.IsNullOrEmpty(itemId)) return;
 
         PlayerPrefs.SetInt("ItemCount_" + itemId, Mathf.Max(0, amount));
+        // Cloud quantities already include feeding consumption. A stale local
+        // consumed counter must never leak from another account or device.
+        PlayerPrefs.DeleteKey("ItemConsumed_" + itemId);
         PlayerPrefs.Save();
     }
 }

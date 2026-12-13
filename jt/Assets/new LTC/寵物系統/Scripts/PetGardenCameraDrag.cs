@@ -50,6 +50,7 @@ public sealed class PetGardenCameraDrag : MonoBehaviour
 
     private void LateUpdate()
     {
+        if(GardenFurnitureController.Editing){isDragging=false;return;}
         if(PetCollectionBook.ModalOpen){isDragging=false;return;}
         HandleMouseWheelZoom();
         if (!TryReadPointer(out Vector2 pointerPosition, out bool pressedThisFrame, out bool isPressed, out bool releasedThisFrame))

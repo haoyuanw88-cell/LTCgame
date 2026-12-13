@@ -5,7 +5,7 @@ using UnityEngine.UI;
 using LTC.Identity;
 
 // Styles existing, editor-authored controls, preserving their controller paths and events.
-public sealed class LTCMainPageTheme : MonoBehaviour
+public sealed partial class LTCMainPageTheme : MonoBehaviour
 {
     [SerializeField] TMP_Text playerId;
     [SerializeField] Sprite panel;
@@ -102,6 +102,12 @@ public sealed class LTCMainPageTheme : MonoBehaviour
     void Start()
     {
         games=transform.Find("遊戲首頁");profile=transform.Find("我的頁");navigation=transform.Find("底部導覽");
+        EnsureFriendEntry();
+        var avatar=games.Find("玩家資訊列/頭像");
+        if(avatar){var button=avatar.GetComponent<Button>()??avatar.gameObject.AddComponent<Button>();button.targetGraphic=avatar.GetComponent<Image>();button.targetGraphic.raycastTarget=true;button.onClick.AddListener(()=>ChooseAvatar(games));}
+        var myCard=profile.Find("個人資料內容/PlayerIdentity");
+        if(myCard){Place(myCard.Find("Caption"),.34f,.56f,.98f,.91f);Place(myCard.Find("Value"),.34f,.12f,.98f,.54f);
+            var img=Panel(myCard,"我的頭像",Color.white,.02f,.15f,.32f,.86f);var b=img.gameObject.AddComponent<Button>();b.targetGraphic=img.GetComponent<Image>();b.targetGraphic.raycastTarget=true;b.onClick.AddListener(()=>ChooseAvatar(profile));}
         identity=PlayerIdentityService.Current;identity.IdentityChanged+=RefreshIdentity;RefreshIdentity();
         // The progression controller can create its header button during Start.
         Invoke(nameof(StyleHeaderActions),0f);
@@ -117,11 +123,41 @@ public sealed class LTCMainPageTheme : MonoBehaviour
         var image=b.GetComponent<Image>();if(coin&&image){image.sprite=coin.sprite;image.type=coin.type;image.color=coin.color;}
         foreach(var text in b.GetComponentsInChildren<TMP_Text>(true)){text.font=font;text.color=ink;}
     }
-    void RefreshIdentity(){if(playerId)playerId.text=identity!=null&&identity.IsReady?identity.PlayerCode:"尚未登入";}
+    void RefreshIdentity(){if(playerId)playerId.text=identity!=null&&identity.IsReady?identity.PlayerCode:"尚未登入";
+        int revision=++avatarRevision;string owner=identity!=null&&identity.IsReady?identity.PlayerCode:null;
+        string cached=owner==null?"cat":PlayerPrefs.GetString("LTC.Avatar."+owner,"cat");ShowAvatar(cached);
+        if(owner!=null)StartCoroutine(FriendHttp("avatar",null,(s,ok)=>{if(!ok||revision!=avatarRevision)return;var a=JsonUtility.FromJson<AvatarData>(s);
+            if(string.IsNullOrEmpty(a.Avatar)){if(PlayerPrefs.HasKey("LTC.Avatar."+owner))WriteAvatar(owner,cached,true,null);return;}CacheAvatar(owner,a.Avatar);}));}
+    int avatarRevision;
+    [System.Serializable] class AvatarData {public string Avatar;public bool Initialize;}
+    void CacheAvatar(string owner,string id){PlayerPrefs.SetString("LTC.Avatar."+owner,id);PlayerPrefs.Save();ShowAvatar(id);}
+    void WriteAvatar(string owner,string id,bool init,System.Action<bool> done){int rev=++avatarRevision;
+        StartCoroutine(FriendHttp("avatar",JsonUtility.ToJson(new AvatarData{Avatar=id,Initialize=init}),(s,ok)=>{if(rev!=avatarRevision||!identity.IsReady||identity.PlayerCode!=owner){done?.Invoke(false);return;}
+            if(ok)CacheAvatar(owner,JsonUtility.FromJson<AvatarData>(s).Avatar);done?.Invoke(ok);}));}
+    void ShowAvatar(string pet){
+        foreach(var target in new[]{games.Find("玩家資訊列/頭像"),profile.Find("個人資料內容/PlayerIdentity/我的頭像")})if(target)Portrait(target,pet);}
+    void Portrait(Transform target,string pet){var img=target.GetComponent<Image>();var sprite=LTCPetCollectionService.GetIdleSprite(pet);if(sprite){img.sprite=sprite;img.type=Image.Type.Simple;img.color=Color.white;img.preserveAspect=true;}}
+    void ChooseAvatar(Transform page){
+        if(page.Find("AvatarPicker"))return;
+        var box=Panel(page,"AvatarPicker",cream,.12f,.22f,.88f,.84f);box.GetComponent<Image>().raycastTarget=true;
+        Label(box,"Heading","選擇我的頭像",36,.08f,.76f,.74f,.95f);
+        string[] ids={"cat","rabbit","dog"},names={"小貓","兔子","小狗"};string owner=identity.PlayerCode;
+        bool saving=false;var message=Label(box,"Status","",22,.05f,.01f,.95f,.16f);
+        for(int i=0;i<3;i++){string id=ids[i];float x=.06f+i*.30f;
+            FriendButton(box,names[i],x,.18f,x+.27f,.70f,()=>{if(saving)return;if(!identity.IsReady||identity.PlayerCode!=owner){message.text="請先登入再選擇頭像";return;}saving=true;message.text="正在儲存…";WriteAvatar(owner,id,false,ok=>{saving=false;if(!box)return;if(ok)Destroy(box.gameObject);else message.text="頭像未確認儲存，請再試一次";});});
+            var tile=box.Find(names[i]);Place(tile.Find("Text"),0,.01f,1,.27f);var icon=Panel(tile,"預覽",Color.white,.1f,.30f,.9f,.95f);Portrait(icon,id);icon.GetComponent<Image>().raycastTarget=false;}
+        FriendButton(box,"關閉",.76f,.78f,.95f,.94f,()=>Destroy(box.gameObject));
+    }
     void LateUpdate()
     {
+        if(profile && profile.gameObject.activeInHierarchy && !profile.Find("好友")) EnsureFriendEntry();
         if(!navigation||(!games.gameObject.activeSelf&&!profile.gameObject.activeSelf))return;
         foreach(Transform item in navigation){var img=item.GetComponent<Image>();if(img)img.color=(item.name=="遊戲"&&games.gameObject.activeSelf)||(item.name=="我的"&&profile.gameObject.activeSelf)?rose:cream;}
+    }
+    void EnsureFriendEntry(){
+        if(!profile || profile.Find("好友"))return;
+        var body=profile.Find("個人資料內容"); if(!body)return;
+        FriendButton(profile,"好友",.755f,.90f,.895f,.975f,()=>OpenFriends(profile,body));
     }
     void Skin(Image image,Color color){if(!image)return;image.sprite=panel;image.type=Image.Type.Sliced;image.pixelsPerUnitMultiplier=2;image.color=color;}
     Transform Panel(Transform parent,string name,Color color,float x,float y,float xx,float yy)

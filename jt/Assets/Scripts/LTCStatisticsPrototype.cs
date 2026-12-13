@@ -177,6 +177,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
     }
     void OnDisable()
     {
+        if(history)Destroy(history.gameObject);
         if(identity!=null){identity.IdentityChanged-=IdentityChanged;identity=null;}
         if(cloudRoutine!=null){StopCoroutine(cloudRoutine);cloudRoutine=null;}
         cloud=null;
@@ -205,7 +206,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
         for(int i=0;i<8;i++)
         {
             int n=i; var b=pages[2].transform.Find("GamesScroll/Content/Game"+i+"/Inspect"+i).GetComponent<Button>();
-            b.onClick.RemoveAllListeners(); b.onClick.AddListener(()=>{selectedGame=n;SelectTab(0);RequestCloud();});
+            b.onClick=new Button.ButtonClickedEvent(); b.onClick.AddListener(()=>OpenHistory(n));
         }
         for(int page=0;page<2;page++){int pg=page;var next=pages[page].transform.Find("NextGame")?.GetComponent<Button>();if(next){next.onClick.RemoveAllListeners();next.onClick.AddListener(()=>{selectedGame++;if(selectedGame>=8)selectedGame=pg==1?0:-1;RequestCloud();});}}
         var refresh=transform.Find("StatisticsPrototype/RefreshCloud")?.GetComponent<Button>();if(refresh){refresh.onClick.RemoveAllListeners();refresh.onClick.AddListener(()=>{var service=identity as LTC.Identity.PlayerIdentityService;if(service!=null&&service.RequiresGoogleSignIn)LTC.Mobile.LTCSceneLoader.LoadScene("LoginScene");else RequestCloud();});}
@@ -222,7 +223,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
         if(selectedTab==0){chart.SetValues(Enumerable.Repeat(float.NaN,days).ToArray(),colors[2]);trendStatus.text="執行遊戲並登入後載入雲端統計";}
         if(selectedTab==2&&gameCounts!=null)foreach(var label in gameCounts)label.text="—";
     }
-    void IdentityChanged(){cloud=null;RequestCloud();}
+    void IdentityChanged(){if(history)Destroy(history.gameObject);cloud=null;RequestCloud();}
     void RequestCloud()
     {
         if(!Application.isPlaying)return;
@@ -270,6 +271,49 @@ public class LTCStatisticsPrototype : MonoBehaviour
         if(!existing){var holder=Panel(p,"DistributionBars",Color.clear,.045f,.17f,.615f,.48f);existing=holder;for(int i=0;i<5;i++){Panel(holder,"Bar"+i,teal,.04f+i*.19f,.16f,.17f+i*.19f,.8f);Label(holder,"N"+i,"",17,.02f+i*.19f,.81f,.19f+i*.19f,1);Label(holder,"X"+i,new[]{"0–19","20–39","40–59","60–79","80–100"}[i],15,.02f+i*.19f,0,.19f+i*.19f,.15f);}}
         int max=c.bins==null||c.bins.Length!=5?1:Math.Max(1,c.bins.Max());
         for(int i=0;i<5;i++){int n=c.bins!=null&&c.bins.Length==5?c.bins[i]:0;Rect((RectTransform)existing.Find("Bar"+i),.04f+i*.19f,.16f,.17f+i*.19f,.16f+.63f*n/max);existing.Find("N"+i).GetComponent<TMP_Text>().text=n+" 人";}
+    }
+    [Serializable] class HistoryRow {public string Date;public int Duration;public float Score;public bool Valid;}
+    [Serializable] class HistoryPage {public HistoryRow[] Rows;public bool More;}
+    RectTransform history;
+    static Sprite whiteHistoryPaper;
+    void OpenHistory(int game){
+        if(history)Destroy(history.gameObject);
+        // Use a top-level detail surface so the list viewport cannot clip it and the
+        // statistics tabs cannot receive pointer input behind the detail screen.
+        var root=transform.Find("StatisticsPrototype");
+        history=Panel(root,"單款遊戲歷次紀錄",Color.clear,0,0,1,1);
+        // Transparent input shield retains modal behaviour in the visible margin.
+        var view=Panel(history,"圓角紙面",Color.white,.017f,.024f,.983f,.976f);
+        if(!whiteHistoryPaper){var tex=Resources.Load<Texture2D>("HistoryArt/WhitePaper");if(tex)whiteHistoryPaper=Sprite.Create(tex,new Rect(0,0,tex.width,tex.height),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect,new Vector4(32,32,32,32));}
+        if(whiteHistoryPaper){var paper=view.GetComponent<Image>();paper.sprite=whiteHistoryPaper;paper.type=Image.Type.Sliced;paper.pixelsPerUnitMultiplier=1;}
+        view.SetAsLastSibling();view.GetComponent<Image>().raycastTarget=true;
+        var scroll=pages[2].GetComponentInChildren<ScrollRect>();if(scroll)scroll.StopMovement();
+        RawImage Art(string key,float x,float y,float xx,float yy){
+            var g=new GameObject(key,typeof(RectTransform),typeof(RawImage));g.transform.SetParent(view,false);
+            Rect((RectTransform)g.transform,x,y,xx,yy);var img=g.GetComponent<RawImage>();img.texture=Resources.Load<Texture2D>("HistoryArt/"+key);img.raycastTarget=false;return img;}
+        Art("TitleClear",.23f,.80f,.78f,.98f);
+        var exit=ButtonAt(view,"Back","‹ 返回",.018f,.845f,.168f,.96f,new Color32(228,235,191,255));
+        exit.onClick.AddListener(()=>Destroy(view.parent.gameObject));
+        var bunny=LTCPetCollectionService.GetIdleSprite("rabbit");
+        if(bunny)AddIcon(view,"寵物兔子",bunny,.013f,.035f,.135f,.33f);
+        var info=Label(view,"Status","",30,.12f,.70f,.95f,.80f,true);info.alignment=TextAlignmentOptions.Center;
+        Art("HeaderClear",.14f,.57f,.96f,.69f);
+        var lines=new TMP_Text[4,3];var bands=new RectTransform[4];
+        for(int i=0;i<4;i++){var band=bands[i]=Panel(view,"紀錄列"+i,i%2==0?new Color32(253,239,208,255):new Color32(233,236,195,255),.14f,.46f-i*.108f,.96f,.56f-i*.108f);
+            for(int j=0;j<3;j++){var t=lines[i,j]=Label(band,"值"+j,"",33,j/3f,0,(j+1)/3f,1,true);t.alignment=TextAlignmentOptions.Center;}}
+        int page=0;var prev=ButtonAt(view,"Prev","上一頁",.45f,.01f,.69f,.14f,Color.white);var next=ButtonAt(view,"Next","下一頁",.71f,.01f,.95f,.14f,Color.white);
+        void Load(){prev.interactable=next.interactable=false;foreach(var band in bands)band.gameObject.SetActive(false);info.text=Titles[game]+"｜正在讀取紀錄…";StartCoroutine(ReadHistory());}
+        System.Collections.IEnumerator ReadHistory(){var account=LTC.Identity.PlayerIdentityService.Current;if(!account.IsReady){info.text="請先登入以查看自己的紀錄";yield break;}
+            var token=account.AccessToken;string url=PlayerPrefs.GetString(LTC.Identity.PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").TrimEnd('/')+"/api/v1/player/game-history?game="+GameIds[game]+"&page="+page;
+            using(var req=UnityEngine.Networking.UnityWebRequest.Get(url)){req.timeout=15;req.SetRequestHeader("Authorization","Bearer "+token);yield return req.SendWebRequest();
+                if(!view)yield break;if(!account.IsReady||account.AccessToken!=token){Destroy(view.parent.gameObject);yield break;}
+                if(req.result!=UnityEngine.Networking.UnityWebRequest.Result.Success){info.text="紀錄未能載入，請返回後重試";yield break;}
+                var data=JsonUtility.FromJson<HistoryPage>(req.downloadHandler.text);var rows=(data.Rows??new HistoryRow[0]).Where(r=>r!=null&&r.Valid&&r.Score>=0&&r.Score<=100).ToArray();info.text=rows.Length==0?"尚無這款遊戲的有效成績":"第 "+(page+1)+" 頁　｜　每列是一場遊戲";
+                var count=cloud?.games?.FirstOrDefault(g=>g.gameCode==LTCStatisticsCloud.Codes[game]);
+                info.text=Titles[game]+"　｜　"+(rows.Length==0?"尚無有效紀錄":(count!=null?"有效紀錄 "+count.completed+" 場　｜　":"")+"第 "+(page+1)+" 頁");
+                for(int i=0;i<Mathf.Min(4,rows.Length);i++){bands[i].gameObject.SetActive(true);var r=rows[i];lines[i,0].text=r.Date.Replace("-","/");lines[i,1].text=Mathf.RoundToInt(r.Duration/1000f)+" 秒";lines[i,2].text=r.Score.ToString("0.#")+" 分";}
+                prev.interactable=page>0;next.interactable=data.More;}}
+        prev.onClick.AddListener(()=>{page--;Load();});next.onClick.AddListener(()=>{page++;Load();});Load();
     }
     void RefreshTrend()
     {

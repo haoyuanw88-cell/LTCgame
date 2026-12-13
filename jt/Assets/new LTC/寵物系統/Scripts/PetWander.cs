@@ -271,7 +271,7 @@ public sealed class PetWander : MonoBehaviour
 
     private void Update()
     {
-        if (PetCollectionBook.ModalOpen) return;
+        if (PetCollectionBook.ModalOpen || GardenFurnitureController.FurnitureMenuOpen) return;
         UpdateDepthSorting();
 
 

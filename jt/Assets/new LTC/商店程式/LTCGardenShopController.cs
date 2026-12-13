@@ -56,9 +56,9 @@ public sealed class LTCGardenShopController : MonoBehaviour
         new ShopItem { id = "F_PINE", name = "陽光鳳梨", category = FoodCategory,
             description = "充滿熱帶氣息的特別點心，讓寵物花園多一點陽光。",
             price = 1, resourceIcon = "Shop/pineapple", symbol = "鳳", available = true, consumable = true },
-        new ShopItem { id = "P_FOREST_BALL", name = "快樂球", category = SupplyCategory,
-            description = "會在草地上滾動的耐咬玩具，規劃用來提升寵物的玩樂心情。",
-            price = 25, symbol = "球", available = false, consumable = false },
+        new ShopItem { id = "G_BALL", name = "快樂球", category = SupplyCategory,
+            description = "花園的彩色小玩具。購買後到寵物頁點「佈置花園」，拖曳到格子並儲存。",
+            price = 25, resourceIcon = "GardenV3/ball", symbol = "球", available = true, consumable = true },
         new ShopItem { id = "P_CLOUD_BED", name = "雲朵睡墊", category = SupplyCategory,
             description = "柔軟蓬鬆的休息小床，規劃用來加速寵物恢復精神。",
             price = 40, symbol = "床", available = false, consumable = false },
@@ -488,7 +488,13 @@ public sealed class LTCGardenShopController : MonoBehaviour
 
         boxImage.rectTransform.localScale = Vector3.one;
         boxImage.rectTransform.localRotation = Quaternion.identity;
-        LTCPetDrawResult result = LTCPetCollectionService.Draw();
+        CloudPetDrawResult cloudResult = null;
+        string cloudError = null;
+        yield return CloudSaveClient.DrawPet(LTCPetCollectionService.CreateOperationId(),
+            (value, error) => { cloudResult = value; cloudError = error; });
+        LTCPetDrawResult result = cloudResult == null
+            ? new LTCPetDrawResult { success = false, message = cloudError ?? "寵物抽取失敗" }
+            : LTCPetCollectionService.ApplyCloudDraw(cloudResult);
         if (!result.success)
         {
             Destroy(overlay);

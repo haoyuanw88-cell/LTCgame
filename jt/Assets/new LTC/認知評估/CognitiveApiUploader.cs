@@ -212,6 +212,8 @@ void OnDestroy()
                 sessionId = session.uploadSessionId,
                 sessionToken = session.uploadSessionToken,
                 gameCode = GameCode(session.gameId),
+                taskVersion = session.taskVersion,
+                mode = "legacy",
                 startedAtUtc = ToIsoUtc(session.startedAtUnixMs),
                 endedAtUtc = ToIsoUtc(session.endedAtUnixMs),
                 completionStatus = session.completed ? "completed" : "aborted"
@@ -227,6 +229,7 @@ void OnDestroy()
                     outcomeCode = OutcomeCode(trial.outcome),
                     expectedResponse = trial.expectedAnswer,
                     actualResponse = trial.userAnswer,
+                    stimulusJson = JsonUtility.ToJson(trial),
                     reactionTimeMs = ClampToInt(trial.reactionTimeMs)
                 });
             }
@@ -242,6 +245,7 @@ void OnDestroy()
                     {
                         metricCode = metricCode,
                         value = metric.value,
+                        calculationVersion = session.scoringVersion,
                         domainCode = domainCode,
                         // Completed task scores are visible in play history; other metrics retain quality screening.
                         qualityFlag = session.result.eligibleForTrend ||
@@ -394,16 +398,19 @@ void OnDestroy()
         }
         [Serializable] sealed class TrialRequest
         {
+            public string stimulusJson;
             public int trialIndex; public string trialType;
             public string eventCode; public string outcomeCode;
             public string expectedResponse; public string actualResponse; public int reactionTimeMs;
         }
         [Serializable] sealed class MetricRequest
         {
+            public string calculationVersion;
             public string metricCode; public float value; public string domainCode; public string qualityFlag;
         }
         [Serializable] sealed class AssessmentRequest
         {
+            public string taskVersion; public string mode;
 			public string sessionId; public string sessionToken; public string gameCode;
 			public string startedAtUtc; public string endedAtUtc;
             public string completionStatus;

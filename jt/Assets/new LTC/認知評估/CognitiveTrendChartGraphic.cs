@@ -51,7 +51,7 @@ protected override void OnPopulateMesh(VertexHelper vh)
         Vector2 previousPoint = Vector2.zero;
         for (int i = 0; i < values.Length; i++)
         {
-            if (float.IsNaN(values[i])) continue;
+            if (float.IsNaN(values[i])) { hasPrevious=false; continue; }
             Vector2 point = new Vector2(
                 Mathf.Lerp(left, right, i / (float)(values.Length - 1)),
                 Mathf.Lerp(bottom, top, Mathf.Clamp01(values[i] / 100f)));
