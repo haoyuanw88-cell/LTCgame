@@ -16,6 +16,7 @@ var allowedGoogleClientIDs = map[string]struct{}{
 	"969364101892-1nvsfsd5immh713adnn04l87ss9vfo60.apps.googleusercontent.com": {},
 	// Unity Editor and Windows desktop Authorization Code + PKCE flow.
 	"969364101892-hc9laqgknt463hrnad8tf0jkbi5qniij.apps.googleusercontent.com": {},
+	"98012268898-26ds8midq2tmtfndj3p11sjaunkl1ub9.apps.googleusercontent.com": {},
 }
 
 // GoogleSignIn validates Google's signed ID token on the server and returns the

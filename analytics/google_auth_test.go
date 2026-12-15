@@ -3,7 +3,7 @@ package analytics
 import "testing"
 
 func TestAllowedGoogleClientIDsIncludeUnityDesktop(t *testing.T) {
-	const desktopClientID = "969364101892-hc9laqgknt463hrnad8tf0jkbi5qniij.apps.googleusercontent.com"
+	const desktopClientID = "98012268898-26ds8midq2tmtfndj3p11sjaunkl1ub9.apps.googleusercontent.com"
 	if _, ok := allowedGoogleClientIDs[desktopClientID]; !ok {
 		t.Fatalf("Unity desktop OAuth client ID is not allow-listed")
 	}
