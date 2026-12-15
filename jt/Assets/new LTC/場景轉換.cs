@@ -9,4 +9,13 @@ public class SceneManagerScript : MonoBehaviour
         // 確保引號內的名稱跟你在 Build Settings 看到的一模一樣
         SceneManager.LoadScene("GameScene");
     }
+
+    public void QuitGame()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.isPlaying = false;
+#else
+        Application.Quit();
+#endif
+    }
 }

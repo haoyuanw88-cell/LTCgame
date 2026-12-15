@@ -141,10 +141,41 @@ namespace LTC.Identity
         public static void SignInWithGoogle(string idToken, string nonce, bool switchAccount,
             Action<bool, string> completed)
         {
+            BeginGoogleSignIn(new GoogleSignInRequest { idToken = idToken, nonce = nonce },
+                "/api/v2/auth/google", switchAccount, completed);
+        }
+
+        public static void SignInWithGoogleCode(string authorizationCode, string codeVerifier,
+            string redirectUri, string nonce, bool switchAccount, Action<bool, string> completed)
+        {
+            BeginGoogleSignIn(new GoogleSignInRequest
+            {
+                authorizationCode = authorizationCode,
+                codeVerifier = codeVerifier,
+                redirectUri = redirectUri,
+                nonce = nonce
+            }, "/api/v2/auth/google/desktop", switchAccount, completed);
+        }
+
+        static void BeginGoogleSignIn(GoogleSignInRequest payload, string path, bool switchAccount,
+            Action<bool, string> completed)
+        {
+            if (string.IsNullOrWhiteSpace(payload.nonce) ||
+                (string.IsNullOrWhiteSpace(payload.idToken) && string.IsNullOrWhiteSpace(payload.authorizationCode)))
+            {
+                completed?.Invoke(false, "Google 登入憑證不完整");
+                return;
+            }
             var service = Current as PlayerIdentityService;
             if (service == null)
             {
                 completed?.Invoke(false, "玩家身分服務尚未啟動");
+                return;
+            }
+            if (!Uri.TryCreate(service.ApiBaseUrl, UriKind.Absolute, out Uri apiUri) ||
+                (apiUri.Scheme != Uri.UriSchemeHttps && (apiUri.Scheme != Uri.UriSchemeHttp || !apiUri.IsLoopback)))
+            {
+                completed?.Invoke(false, "Google 登入服務需要安全連線");
                 return;
             }
             if (service.googleSignInRoutine != null)
@@ -154,7 +185,7 @@ namespace LTC.Identity
             }
             if (service.signInRoutine != null) { service.StopCoroutine(service.signInRoutine); service.signInRoutine = null; }
             service.googleSignInRoutine = service.StartCoroutine(
-                service.GoogleSignInRoutine(idToken, nonce, switchAccount, completed));
+                service.GoogleSignInRoutine(payload, path, switchAccount, completed));
         }
 
         public static void SyncCurrentProfile()
@@ -216,34 +247,23 @@ namespace LTC.Identity
             signInRoutine = null;
         }
 
-        IEnumerator GoogleSignInRoutine(string idToken, string nonce, bool switchAccount,
+        IEnumerator GoogleSignInRoutine(GoogleSignInRequest payload, string path, bool switchAccount,
             Action<bool, string> completed)
         {
-            if (string.IsNullOrWhiteSpace(idToken) || string.IsNullOrWhiteSpace(nonce))
-            {
-                googleSignInRoutine = null;
-                completed?.Invoke(false, "Google 登入憑證不完整");
-                yield break;
-            }
-
-            var payload = new GoogleSignInRequest
-            {
-                idToken = idToken,
-                nonce = nonce,
-                // Switching is an explicit new Google identity. Never merge the
-                // previous player's installation or enforce their recovery ID.
-                installationUid = switchAccount || !string.IsNullOrEmpty(ExpectedGooglePlayer)
-                    ? string.Empty : InstallationUid,
-                expectedPlayerId = switchAccount ? string.Empty : ExpectedGooglePlayer,
-                displayName = switchAccount ? string.Empty : ResolveDisplayName()
-            };
+            // Switching is an explicit new Google identity. Never merge the
+            // previous player's installation or enforce their recovery ID.
+            payload.installationUid = switchAccount || !string.IsNullOrEmpty(ExpectedGooglePlayer)
+                ? string.Empty : InstallationUid;
+            payload.expectedPlayerId = switchAccount ? string.Empty : ExpectedGooglePlayer;
+            payload.displayName = switchAccount ? string.Empty : ResolveDisplayName();
             byte[] body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(payload));
-            using (var request = new UnityWebRequest(ApiBaseUrl + "/api/v2/auth/google", UnityWebRequest.kHttpVerbPOST))
+            using (var request = new UnityWebRequest(ApiBaseUrl + path, UnityWebRequest.kHttpVerbPOST))
             {
                 request.uploadHandler = new UploadHandlerRaw(body);
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "application/json");
-                request.timeout = 15;
+                request.timeout = 25;
+                request.redirectLimit = 0;
                 yield return request.SendWebRequest();
 
                 if (request.result == UnityWebRequest.Result.Success)
@@ -581,6 +601,9 @@ namespace LTC.Identity
         {
             public string expectedPlayerId;
             public string idToken;
+            public string authorizationCode;
+            public string codeVerifier;
+            public string redirectUri;
             public string nonce;
             public string installationUid;
             public string displayName;
