@@ -17,7 +17,7 @@ type GuestSignInRequest struct {
 // guest player into the Google player on first sign-in, preserving game data.
 type GoogleSignInRequest struct {
 	ExpectedPlayerID string `json:"expectedPlayerId"`
-	IDToken          string `json:"idToken"`
+	IDToken          string `json:"idToken" encore:"sensitive"`
 	Nonce            string `json:"nonce"`
 	InstallationUID  string `json:"installationUid"`
 	DisplayName      string `json:"displayName"`
@@ -27,7 +27,7 @@ type PlayerSessionResponse struct {
 	PlayerID     string `json:"playerId"`
 	PlayerCode   string `json:"playerCode"`
 	DisplayName  string `json:"displayName"`
-	AccessToken  string `json:"accessToken"`
+	AccessToken  string `json:"accessToken" encore:"sensitive"`
 	ExpiresAtUTC string `json:"expiresAtUtc"`
 	IsNewPlayer  bool   `json:"isNewPlayer"`
 }

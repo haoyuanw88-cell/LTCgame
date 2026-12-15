@@ -16,7 +16,7 @@ var allowedGoogleClientIDs = map[string]struct{}{
 	"969364101892-1nvsfsd5immh713adnn04l87ss9vfo60.apps.googleusercontent.com": {},
 	// Unity Editor and Windows desktop Authorization Code + PKCE flow.
 	"969364101892-hc9laqgknt463hrnad8tf0jkbi5qniij.apps.googleusercontent.com": {},
-	"98012268898-26ds8midq2tmtfndj3p11sjaunkl1ub9.apps.googleusercontent.com": {},
+	desktopGoogleClientID: {},
 }
 
 // GoogleSignIn validates Google's signed ID token on the server and returns the
@@ -27,18 +27,31 @@ func GoogleSignIn(ctx context.Context, p *GoogleSignInRequest) (*PlayerSessionRe
 	if p == nil {
 		return nil, invalidArgument("request body is required")
 	}
+	if err := validateGoogleSignInFields(p); err != nil {
+		return nil, err
+	}
+	return googleSignIn(ctx, p, "")
+}
+
+func validateGoogleSignInFields(p *GoogleSignInRequest) error {
+	nonce := strings.TrimSpace(p.Nonce)
+	if len(nonce) < 16 || len(nonce) > 256 {
+		return invalidArgument("nonce is invalid")
+	}
+	installationUID := strings.TrimSpace(p.InstallationUID)
+	if installationUID != "" && (len(installationUID) < 16 || len(installationUID) > 128) {
+		return invalidArgument("installationUid must contain 16 to 128 characters")
+	}
+	return nil
+}
+
+func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience string) (*PlayerSessionResponse, error) {
 	idToken := strings.TrimSpace(p.IDToken)
 	if idToken == "" || len(idToken) > 8192 {
 		return nil, invalidArgument("idToken is required")
 	}
 	nonce := strings.TrimSpace(p.Nonce)
-	if len(nonce) < 16 || len(nonce) > 256 {
-		return nil, invalidArgument("nonce is invalid")
-	}
 	installationUID := strings.TrimSpace(p.InstallationUID)
-	if installationUID != "" && (len(installationUID) < 16 || len(installationUID) > 128) {
-		return nil, invalidArgument("installationUid must contain 16 to 128 characters")
-	}
 
 	// Parsing is used only to select an allow-listed audience. Validate then
 	// verifies the Google signature, issuer, audience, and expiration.
@@ -46,11 +59,11 @@ func GoogleSignIn(ctx context.Context, p *GoogleSignInRequest) (*PlayerSessionRe
 	if err != nil {
 		return nil, unauthenticated("Google identity token is invalid")
 	}
-	if _, allowed := allowedGoogleClientIDs[unverified.Audience]; !allowed {
+	if _, allowed := allowedGoogleClientIDs[unverified.Audience]; !allowed || (expectedAudience != "" && unverified.Audience != expectedAudience) {
 		return nil, unauthenticated("Google identity token has an unexpected audience")
 	}
 	verified, err := idtoken.Validate(ctx, idToken, unverified.Audience)
-	if err != nil || verified.Subject == "" {
+	if err != nil || verified.Subject == "" || (verified.Issuer != "https://accounts.google.com" && verified.Issuer != "accounts.google.com") {
 		return nil, unauthenticated("Google identity token could not be verified")
 	}
 	verifiedNonce, _ := verified.Claims["nonce"].(string)
