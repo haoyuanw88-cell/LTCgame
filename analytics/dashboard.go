@@ -909,6 +909,7 @@ const dashboardHTML = `<!doctype html>
       <button type="button" data-section="cognitiveTrends"><span class="mark"></span>認知趨勢分析</button>
       <button type="button" data-view="ai"><span class="mark"></span>AI 數據分析</button>
       <button type="button" data-section="taskPanel"><span class="mark"></span>照護追蹤任務</button>
+      <button type="button" data-permission="users" hidden data-view="feedback"><span class="mark"></span>玩家意見</button>
       <button type="button" data-permission="users" hidden data-section="adminAccess"><span class="mark"></span>權限與稽核</button>
     </nav>
     <div class="side-foot"><div>資料範圍：staging</div><div>個資顯示：已遮蔽</div><div>更新頻率：30 秒</div></div>
@@ -1010,6 +1011,7 @@ const dashboardHTML = `<!doctype html>
         <div class="empty" id="aiEmpty">目前資料不足，暫時沒有建議</div>
       </article>
     </section>
+    ` + feedbackHTML + `
   </main>
 </div>
 <dialog id="resolvedDialog" aria-labelledby="resolvedTitle" style="border:1px solid var(--line);border-radius:12px;width:min(760px,92vw);max-height:80vh;padding:24px;color:var(--ink)"><div class="panel-head"><h2 id="resolvedTitle">已處理警示資料</h2><button type="button" class="secondary-btn" onclick="document.getElementById('resolvedDialog').close()">關閉</button></div><div id="resolvedList" class="task-list"></div></dialog>
@@ -1058,8 +1060,8 @@ function renderAll(data){renderResolved(data);state.data=data;renderStats(data);
 async function refresh(){const version=++refreshVersion;loadComparison('domain');byId('loadError').style.display='none';try{const response=await fetch(scopedURL('/api/v1/admin/overview'),{cache:'no-store'});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();if(version===refreshVersion)renderAll(data)}catch(error){if(version===refreshVersion){byId('loadError').style.display='block';setText('updated','連線失敗')}}loadAdminAccess()}
 byId('playerSearchForm').addEventListener('submit',searchPlayer);byId('playerIdInput').addEventListener('focus',openPlayerPicker);byId('playerIdInput').addEventListener('click',openPlayerPicker);byId('playerPickerGrid').addEventListener('click',event=>{const button=event.target.closest('[data-player-id]');if(!button)return;byId('playerIdInput').value=button.dataset.playerId;closePlayerPicker()});byId('playerPrevButton').addEventListener('click',()=>{if(state.playerPage>0){state.playerPage--;renderPlayerPicker()}});byId('playerNextButton').addEventListener('click',()=>{const totalPages=Math.ceil(state.playerIDs.length/playerIDsPerPage);if(state.playerPage<totalPages-1){state.playerPage++;renderPlayerPicker()}});document.addEventListener('click',event=>{if(!event.target.closest('#playerSearchForm'))closePlayerPicker()});byId('playerResult').addEventListener('click',event=>{if(event.target.closest('[data-close-player]')){comparisons.player.version++;comparisons.player.pending=false;byId('playerResult').hidden=true}});byId('adminUserForm').addEventListener('submit',createAdminUser);
 document.querySelector('.nav').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;closeMobileMenu();if(button.dataset.view){setView(button.dataset.view);for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);return}const section=byId(button.dataset.section);if(!section)return;setView('dashboard');for(const item of document.querySelectorAll('.nav button'))item.classList.toggle('active',item===button);section.scrollIntoView({behavior:'smooth',block:'start'});if(section.classList.contains('panel')){section.classList.add('is-focus');setTimeout(()=>section.classList.remove('is-focus'),1200)}});
-function setView(view){const isAI=view==='ai';byId('dashboardPage').hidden=view!=='dashboard';byId('aiPage').hidden=!isAI;byId('institutionPage').hidden=view!=='institutions';setText('pageTitle',isAI?'AI 數據分析':view==='institutions'?'機構管理':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');window.scrollTo({top:0,behavior:'smooth'})}
-` + mobileNavigationJS + permissionsJS + institutionJS + comparisonJS + `
+function setView(view){const isAI=view==='ai';const isFeedback=view==='feedback';byId('dashboardPage').hidden=view!=='dashboard';byId('aiPage').hidden=!isAI;byId('institutionPage').hidden=view!=='institutions';byId('feedbackPage').hidden=!isFeedback;byId('institutionFilter').hidden=isFeedback;setText('pageTitle',isAI?'AI 數據分析':view==='institutions'?'機構管理':isFeedback?'玩家意見':'後台管理系統');setText('pageEyebrow',isAI?'AI DATA ANALYSIS':'LONG-TERM CARE GAME ANALYTICS');if(isFeedback)loadFeedback();window.scrollTo({top:0,behavior:'smooth'})}
+` + mobileNavigationJS + permissionsJS + institutionJS + comparisonJS + feedbackJS + `
 byId('refreshButton').addEventListener('click',()=>window.location.reload());byId('logoutButton').addEventListener('click',async()=>{await fetch('/api/v1/admin/auth/logout',{method:'POST',credentials:'same-origin'});window.location.replace('/admin/login')});initAdminConsole();setInterval(()=>{if(currentPermissions)refresh()},30000);
 </script>
 
