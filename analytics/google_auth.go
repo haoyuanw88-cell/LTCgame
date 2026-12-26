@@ -183,6 +183,15 @@ func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience 
 		`, playerID, guestAuthUID); err != nil {
 			return nil, err
 		}
+		if _, err = tx.Exec(ctx, `
+			INSERT INTO level_progress (p_id, catalog, level_id)
+			SELECT $1, progress.catalog, progress.level_id
+			FROM level_progress progress JOIN player guest ON guest.p_id=progress.p_id
+			WHERE guest.auth_uid=$2 AND guest.p_id<>$1
+			ON CONFLICT DO NOTHING
+		`, playerID, guestAuthUID); err != nil {
+			return nil, err
+		}
 		if _, err = tx.Exec(ctx, `DELETE FROM player WHERE auth_uid = $2 AND p_id <> $1`, playerID, guestAuthUID); err != nil {
 			return nil, err
 		}
