@@ -2,6 +2,7 @@
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 public static class LTCAndroidBuildSetup
@@ -50,7 +51,9 @@ public static class LTCAndroidBuildSetup
             targetGroup = BuildTargetGroup.Android,
             options = BuildOptions.Development
         };
-        BuildPipeline.BuildPlayer(options);
+        var report = BuildPipeline.BuildPlayer(options);
+        if (report.summary.result != BuildResult.Succeeded)
+            throw new BuildFailedException("Android APK build failed: " + report.summary.result);
     }
 
     [MenuItem("LTC/Windows/切換回 Windows 平台")]
@@ -80,7 +83,7 @@ public static class LTCAndroidBuildSetup
                 targetGroup = BuildTargetGroup.Android,
                 options = BuildOptions.Development
             });
-            if (report.summary.result != UnityEditor.Build.Reporting.BuildResult.Succeeded)
+            if (report.summary.result != BuildResult.Succeeded)
                 throw new BuildFailedException("Emulator APK build failed: " + report.summary.result);
         }
         finally

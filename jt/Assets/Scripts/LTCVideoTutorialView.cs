@@ -61,8 +61,13 @@ public sealed class LTCVideoTutorialView : MonoBehaviour
 
         view.player = root.AddComponent<VideoPlayer>();
         view.player.playOnAwake = false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        view.player.source = VideoSource.Url;
+        view.player.url = Application.streamingAssetsPath + "/Tutorials/" + resource + ".mp4";
+#else
         view.player.source = VideoSource.VideoClip;
         view.player.clip = Resources.Load<VideoClip>(resource);
+#endif
         view.player.renderMode = VideoRenderMode.RenderTexture;
         view.player.targetTexture = view.target;
         view.player.audioOutputMode = VideoAudioOutputMode.None;
@@ -71,8 +76,12 @@ public sealed class LTCVideoTutorialView : MonoBehaviour
         view.player.waitForFirstFrame = true;
         view.player.prepareCompleted += view.Prepared;
         view.player.errorReceived += view.PlaybackError;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        view.player.Prepare();
+#else
         if (view.player.clip != null) view.player.Prepare();
         else view.PlaybackError(view.player, "Missing tutorial clip: " + resource);
+#endif
         return view;
     }
 

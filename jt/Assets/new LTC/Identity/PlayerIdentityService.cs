@@ -68,7 +68,13 @@ namespace LTC.Identity
         string SessionFilePath => Path.Combine(IdentityDirectory, "player.session.json");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() { instance = null; }
+        static void ResetStatics()
+        {
+            instance = null;
+            LegacyLevelProgressOwner = PlayerPrefs.GetString(ExpectedPlayerKey, string.Empty);
+        }
+
+        internal static string LegacyLevelProgressOwner { get; private set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize() { _ = Current; }
 

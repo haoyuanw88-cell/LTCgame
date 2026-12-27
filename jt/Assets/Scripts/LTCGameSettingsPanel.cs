@@ -1,5 +1,6 @@
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 using LTC.DesktopAssistant;
 
@@ -20,6 +21,9 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private Button confirmResetButton;
     private Button cancelResetButton;
     private GameObject resetConfirmation;
+    private Button quitButton;
+    private Button titleButton;
+    private GameObject quitConfirmation;
     private GameObject petSettingsPage;
     private TMP_Text petNameLabel;
     private TMP_Text petVoiceLabel;
@@ -35,6 +39,8 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private TMP_FontAsset font;
     private Sprite skin;
     private GameObject pauseControls;
+    private UnityAction leavePausedGame;
+    private const string ReturnToTitleLabel = "返回標題介面";
     private string BackName => pauseControls != null ? "返回暫停選單" : "返回我的頁";
 
     public static void Ensure(Transform canvas)
@@ -46,11 +52,13 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         if (Application.isPlaying) panel.Bind();
     }
 
-    public static void AttachToPause(GameObject overlay, GameObject controls, Button settingsButton)
+    public static void AttachToPause(GameObject overlay, GameObject controls, Button settingsButton,
+        UnityAction leavePausedGame = null)
     {
         var panel = overlay.AddComponent<LTCGameSettingsPanel>();
         panel.pauseControls = controls;
         panel.entry = settingsButton;
+        panel.leavePausedGame = leavePausedGame;
         panel.Bind();
     }
 
@@ -128,6 +136,9 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         confirmResetButton.onClick.AddListener(RestoreDefaultSettings);
         cancelResetButton.onClick.RemoveListener(CancelResetConfirmation);
         cancelResetButton.onClick.AddListener(CancelResetConfirmation);
+        titleButton.onClick.RemoveListener(ReturnToTitle);
+        titleButton.onClick.AddListener(ReturnToTitle);
+        quitConfirmation = LTCQuitConfirmation.Ensure(quitButton);
         LTCLocalizedText.BindTree(page.transform);
         RefreshSetting();
     }
@@ -135,6 +146,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void Open()
     {
         resetConfirmation.SetActive(false);
+        quitConfirmation.SetActive(false);
         petSettingsPage.SetActive(false);
         RefreshSetting();
         LTCLocalizedText.Set(savedLabel, "變更後自動儲存，下次開啟遊戲也會保留。");
@@ -146,6 +158,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void Close()
     {
         resetConfirmation.SetActive(false);
+        quitConfirmation.SetActive(false);
         petSettingsPage.SetActive(false);
         page.SetActive(false);
         if (pauseControls != null) pauseControls.SetActive(true);
@@ -154,6 +167,13 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void OnDisable()
     {
         if (pauseControls != null && page != null && page.activeSelf) Close();
+    }
+
+    private void ReturnToTitle()
+    {
+        if (LTC.Mobile.LTCSceneLoader.IsBusy) return;
+        leavePausedGame?.Invoke();
+        SceneManagerScript.LoadTitle();
     }
 
     private void SetTutorialsEnabled(bool enabled)
@@ -257,6 +277,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         musicPercentage = card.Find("背景音樂/百分比").GetComponent<TMP_Text>();
         effectsPercentage = card.Find("音效/百分比").GetComponent<TMP_Text>();
         EnsureResetControls();
+        EnsureFooterButtons();
         if (Application.isPlaying) EnsurePetSettings(card);
         RefreshVolumes();
     }
@@ -324,16 +345,17 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
 
     private void EnsureResetControls()
     {
-        Place((RectTransform)page.transform.Find(BackName), .53f, .045f, .83f, .14f);
+        Place((RectTransform)page.transform.Find(BackName), .28f, .045f, .49f, .14f);
         var existing = page.transform.Find("恢復預設設定");
         if (existing == null)
         {
-            var button = Panel(page.transform, "恢復預設設定", new Color(.94f, .87f, .74f), .17f, .045f, .47f, .14f);
+            var button = Panel(page.transform, "恢復預設設定", new Color(.94f, .87f, .74f), .05f, .045f, .26f, .14f);
             resetButton = button.AddComponent<Button>();
             resetButton.targetGraphic = button.GetComponent<Image>();
             Text(button.transform, "文字", "恢復預設設定", 28, .04f, .04f, .96f, .96f, TextAlignmentOptions.Center, true);
         }
         else resetButton = existing.GetComponent<Button>();
+        Place((RectTransform)resetButton.transform, .05f, .045f, .26f, .14f);
 
         var overlay = page.transform.Find("恢復預設確認");
         if (overlay == null)
@@ -364,6 +386,27 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
         LTCLocalizedText.Set(resetConfirmation.transform.Find("確認卡片/說明").GetComponent<TMP_Text>(),
             "背景音樂：18%　音效：45%\n遊戲教學：開啟　解鎖所有關卡：關閉\n\n玩家資料與遊戲進度都會保留。",
             "背景音樂：18%　音效：45%\n遊戲玩法：拍開　解鎖逐關：關起來\n\n玩家資料佮遊戲進度攏會留咧。");
+    }
+
+    private void EnsureFooterButtons()
+    {
+        titleButton = EnsureFooterButton(ReturnToTitleLabel, new Color(.80f, .89f, .91f), .51f, .74f);
+        quitButton = EnsureFooterButton("退出遊戲", new Color(.96f, .81f, .66f), .76f, .95f);
+    }
+
+    private Button EnsureFooterButton(string title, Color color, float left, float right)
+    {
+        var existing = page.transform.Find(title);
+        if (existing != null)
+        {
+            Place((RectTransform)existing, left, .045f, right, .14f);
+            return existing.GetComponent<Button>();
+        }
+        var item = Panel(page.transform, title, color, left, .045f, right, .14f);
+        var button = item.AddComponent<Button>();
+        button.targetGraphic = item.GetComponent<Image>();
+        Text(item.transform, "文字", title, 28, .04f, .04f, .96f, .96f, TextAlignmentOptions.Center, true);
+        return button;
     }
 
     private void OpenResetConfirmation()

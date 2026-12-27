@@ -10,11 +10,10 @@ using UnityEngine.UI;
 using LTC.Identity;
 
 /// <summary>
-/// Google OpenID Connect login for Unity Editor and desktop builds.
-/// Validates the browser callback state and sends the authorization code and
-/// PKCE verifier to the LTC backend for exchange.
+/// Google sign-in for desktop and mobile. All flows use the LTC player's
+/// backend session before entering the game.
 /// </summary>
-public sealed class googlelogin : MonoBehaviour
+public sealed partial class googlelogin : MonoBehaviour
 {
     const string AuthorizationEndpoint = "https://accounts.google.com/o/oauth2/v2/auth";
     const float CallbackTimeoutSeconds = 120f;
@@ -45,6 +44,9 @@ public sealed class googlelogin : MonoBehaviour
         identityService = PlayerIdentityService.Current as PlayerIdentityService;
         if (identityService != null) identityService.IdentityChanged += OnIdentityChanged;
         RefreshAuthenticationUi(identityService);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        ShowWebGoogleButton();
+#endif
     }
 
     void Update()
@@ -57,10 +59,20 @@ public sealed class googlelogin : MonoBehaviour
 
         if (listener != null && Time.realtimeSinceStartup >= callbackDeadline)
             FinishWithError("等待 Google 登入逾時，請再試一次");
+#if UNITY_ANDROID && !UNITY_EDITOR
+        if (androidRequest != null && Time.realtimeSinceStartup >= callbackDeadline)
+            FinishWithError("等待 Google 登入逾時，請再試一次");
+#elif UNITY_IOS && !UNITY_EDITOR
+        if (iosRequestId != 0 && Time.realtimeSinceStartup >= callbackDeadline)
+            FinishWithError("等待 Google 登入逾時，請再試一次");
+#endif
     }
 
     public void StartLogin()
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (!loginInProgress) ShowWebGoogleButton();
+#else
         if (loginInProgress)
         {
             SetStatus("Google 登入正在進行中…");
@@ -68,9 +80,9 @@ public sealed class googlelogin : MonoBehaviour
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
-        SetStatus("Android 版需設定 Google 原生登入，請先使用電腦版");
-        Debug.LogWarning("Android 請改接 Credential Manager / Google Sign-In 原生套件；不可使用桌面 localhost 回呼。");
-        return;
+        StartAndroidLogin();
+#elif UNITY_IOS && !UNITY_EDITOR
+        StartIosLogin();
 #else
         if (!TryValidateSettings(out Uri callbackUri, out string validationError))
         {
@@ -83,8 +95,7 @@ public sealed class googlelogin : MonoBehaviour
         {
             // Once this installation has used Google, pressing the Google button is
             // an explicit account selection even when the previous session expired.
-            switchingGoogleAccount = identityService != null &&
-                                     string.Equals(identityService.AuthProvider, "google", StringComparison.OrdinalIgnoreCase);
+            switchingGoogleAccount = HasGoogleIdentity;
             StopListener();
             pendingState = CreateRandomUrlSafeValue(32);
             pendingNonce = CreateRandomUrlSafeValue(32);
@@ -108,6 +119,7 @@ public sealed class googlelogin : MonoBehaviour
             FinishWithError("無法啟動 Google 登入");
             Debug.LogError("Google 登入啟動失敗：" + exception.Message);
         }
+#endif
 #endif
     }
 
@@ -193,6 +205,16 @@ public sealed class googlelogin : MonoBehaviour
         ClearTransientSecrets();
     }
 
+#if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
+    void SignInWithMobileToken(string idToken)
+    {
+        string nonce = pendingNonce;
+        ClearTransientSecrets();
+        SetStatus("正在驗證 Google 帳號…");
+        PlayerIdentityService.SignInWithGoogle(idToken, nonce, switchingGoogleAccount, OnBackendLoginCompleted);
+    }
+#endif
+
     void OnBackendLoginCompleted(bool success, string message)
     {
         loginInProgress = false;
@@ -202,6 +224,9 @@ public sealed class googlelogin : MonoBehaviour
         {
             RefreshAuthenticationUi(identityService, false);
             SetStatus(message);
+#if UNITY_WEBGL && !UNITY_EDITOR
+            ShowWebGoogleButton();
+#endif
             return;
         }
 
@@ -217,17 +242,30 @@ public sealed class googlelogin : MonoBehaviour
         RefreshAuthenticationUi(identityService);
     }
 
+    bool HasGoogleIdentity => identityService != null &&
+                              string.Equals(identityService.AuthProvider, "google", StringComparison.OrdinalIgnoreCase);
+
     void RefreshAuthenticationUi(PlayerIdentityService service, bool updateStatus = true)
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (loginButtonImage != null && loginButtonImage.GetComponent<Button>() != null)
+            loginButtonImage.gameObject.SetActive(false);
+        bool requiresGoogle = service != null && service.RequiresGoogleSignIn;
+        SetContinueInteractable(!loginInProgress && !requiresGoogle);
+        if (updateStatus && !loginInProgress)
+            SetStatus(requiresGoogle ? "請使用原本的 Google 帳號重新登入" :
+                HasGoogleIdentity && service.IsReady ? "Google 已登入" : "可使用 Google 登入或以訪客遊玩");
+#else
         bool signedInWithGoogle = service != null && service.IsReady &&
                                   string.Equals(service.AuthProvider, "google", StringComparison.OrdinalIgnoreCase);
         SetButtonInteractable(!loginInProgress);
-        SetContinueInteractable(signedInWithGoogle);
-        if (updateStatus) SetStatus(signedInWithGoogle
+        SetContinueInteractable(!loginInProgress && signedInWithGoogle);
+        if (updateStatus && !loginInProgress) SetStatus(signedInWithGoogle
             ? "Google 登入完成；再按 Google 按鈕可切換帳號"
             : service != null && service.RequiresGoogleSignIn
                 ? "請用原 Google 帳號恢復 " + service.ExpectedGooglePlayer
                 : "請先使用 Google 帳號登入");
+#endif
     }
 
     bool TryValidateSettings(out Uri callbackUri, out string error)
@@ -253,6 +291,11 @@ public sealed class googlelogin : MonoBehaviour
     void FinishWithError(string message)
     {
         StopListener();
+#if UNITY_ANDROID && !UNITY_EDITOR
+        StopAndroidLogin();
+#elif UNITY_IOS && !UNITY_EDITOR
+        StopIosLogin();
+#endif
         loginInProgress = false;
         switchingGoogleAccount = false;
         ClearTransientSecrets();
@@ -355,6 +398,13 @@ public sealed class googlelogin : MonoBehaviour
         if (identityService != null) identityService.IdentityChanged -= OnIdentityChanged;
         identityService = null;
         StopListener();
+#if UNITY_ANDROID && !UNITY_EDITOR
+        StopAndroidLogin();
+#elif UNITY_IOS && !UNITY_EDITOR
+        StopIosLogin();
+#elif UNITY_WEBGL && !UNITY_EDITOR
+        LTCWebHideGoogleButton(gameObject.name);
+#endif
         ClearTransientSecrets();
     }
 

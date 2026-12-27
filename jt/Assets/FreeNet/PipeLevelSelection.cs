@@ -34,6 +34,7 @@ public sealed class PipeLevelSelection : MonoBehaviour
 
     private void Awake()
     {
+        LTCLevelProgressSync.Changed += RefreshCloudProgress;
         if (catalog == null) catalog = Resources.Load<PipeLevelCatalog>(PipeLevelCatalog.ResourceName);
         for (int i = 0; i < levelButtons.Length; i++)
         {
@@ -69,6 +70,14 @@ public sealed class PipeLevelSelection : MonoBehaviour
         openButton.gameObject.SetActive(false);
         if (pauseMenu != null && pauseMenu.pauseButton != null) pauseMenu.pauseButton.gameObject.SetActive(false);
         Refresh();
+        LTCLevelProgressSync.Request(PipeLevelCatalog.ResourceName);
+    }
+
+    private void OnDestroy() => LTCLevelProgressSync.Changed -= RefreshCloudProgress;
+
+    private void RefreshCloudProgress(string catalogName)
+    {
+        if (catalogName == PipeLevelCatalog.ResourceName && IsOpen) Refresh();
     }
 
     public void SelectLevel(int index)

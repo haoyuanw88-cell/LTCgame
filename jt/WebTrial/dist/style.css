@@ -1,0 +1,134 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
+  color: #442e22;
+  background: #e9e9c8;
+  line-height: 1.5;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+           max(18px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: linear-gradient(#fbf0d555, #e1dfad30), url("../../Assets/new LTC/遊戲素材/Login/LoginBackground_Garden_v2.png") center / cover;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible {
+  outline: 3px solid #365b40;
+  outline-offset: 3px;
+}
+
+.game { width: min(100%, 520px); margin-inline: auto; }
+.heading { text-align: center; margin-bottom: 15px; }
+.brand { color: #355340; font-size: .95rem; font-weight: 800; letter-spacing: .11em; }
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: clamp(2.35rem, 9vw, 3.3rem); line-height: 1.1; letter-spacing: .04em; }
+h2 { font-size: clamp(1.5rem, 6vw, 2rem); }
+
+.panel {
+  padding: clamp(14px, 4vw, 25px);
+  border: 2px solid #a78158;
+  border-radius: 26px;
+  background: #fff7e7;
+  background-image: radial-gradient(#a7815816 .6px, transparent .7px);
+  background-size: 5px 5px;
+  box-shadow: inset 0 0 0 4px #f2e2c5, 0 8px 25px #56412538;
+}
+
+.screen { display: grid; justify-items: center; text-align: center; gap: 15px; padding: 14px 4px; }
+.screen p { max-width: 28ch; }
+.example { display: flex; gap: 8px; margin-bottom: 3px; }
+.example .tile { width: clamp(55px, 17vw, 82px); }
+
+.action {
+  min-height: 52px;
+  width: min(100%, 16rem);
+  padding: 8px 20px;
+  background: #41694c;
+  color: #fffdf0;
+  border: 2px solid #314e38;
+  border-radius: 999px;
+  box-shadow: 0 3px 0 #314e38;
+  font-size: 1.125rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.action:active { transform: translateY(2px); box-shadow: 0 1px 0 #314e38; }
+
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; text-align: center; }
+.stats div { background: #efe2c9; border-radius: 12px; padding: 5px 2px; }
+.stats dt { font-size: .875rem; color: #604939; }
+.stats dd { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+progress {
+  display: block;
+  width: 100%;
+  height: 10px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  background: #e7d9b9;
+}
+progress::-webkit-progress-bar { background: #e7d9b9; }
+progress::-webkit-progress-value { background: #56835a; border-radius: 999px; }
+progress::-moz-progress-bar { background: #56835a; border-radius: 999px; }
+
+.feedback { text-align: center; font-weight: 750; margin: 10px 0; min-height: 1.5em; }
+.feedback.error { color: #912e24; }
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+
+.tile {
+  width: 100%;
+  aspect-ratio: 1;
+  min-height: 52px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 19px;
+  padding: 0;
+  background: var(--tile-base) var(--tile-art) center / 100% 100% no-repeat;
+  color: #38251b;
+  text-shadow: 0 1px 2px #fff4db, 0 0 9px #fffbeb;
+  font-size: clamp(1.55rem, 7vw, 2.6rem);
+  line-height: 1;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+
+.board .tile { cursor: pointer; }
+.board .tile:active { transform: scale(.96); }
+.tile.wrong { outline: 3px solid #a83c31; outline-offset: -3px; }
+.tile--blue { --tile-art: url("../../Assets/new LTC/遊戲素材/認知遊戲AI素材/數字排序/tile_blue.png"); --tile-base: #c2dce6; }
+.tile--yellow { --tile-art: url("../../Assets/new LTC/遊戲素材/認知遊戲AI素材/數字排序/tile_yellow.png"); --tile-base: #f6dfa4; }
+.tile--teal { --tile-art: url("../../Assets/new LTC/遊戲素材/認知遊戲AI素材/數字排序/tile_teal.png"); --tile-base: #bfddcb; }
+.tile--orange { --tile-art: url("../../Assets/new LTC/遊戲素材/認知遊戲AI素材/數字排序/tile_orange.png"); --tile-base: #f4cba3; }
+.tile--coral { --tile-art: url("../../Assets/new LTC/遊戲素材/認知遊戲AI素材/數字排序/tile_coral.png"); --tile-base: #efc5b8; }
+.tile--lavender { --tile-art: url("../../Assets/new LTC/遊戲素材/認知遊戲AI素材/數字排序/tile_lavender.png"); --tile-base: #ded0e6; }
+.final-score strong { color: #35583c; font-size: 3.4rem; line-height: 1.1; }
+
+@media (orientation: landscape) and (max-height: 620px) {
+  .game { width: min(100%, 540px); }
+  .heading { margin-bottom: 8px; }
+  h1 { font-size: 2rem; }
+  .board { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .board .tile { aspect-ratio: 1.7; }
+}

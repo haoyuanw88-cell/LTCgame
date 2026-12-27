@@ -10,9 +10,11 @@ public class CognitiveTrendChartGraphic : MaskableGraphic
     [SerializeField] private Color lineColor = new Color(0.29f, 0.63f, 0.49f, 1f);
     [SerializeField] private float gridThickness = 1.5f;
     [SerializeField] private float lineThickness = 4f;
-    [SerializeField] private float[] values = new float[30];
+    [SerializeField] private float[] values = Array.Empty<float>();
 
-public void SetValues(float[] newValues, Color newLineColor)
+    public const float PlotInset = 8f;
+
+    public void SetValues(float[] newValues, Color newLineColor)
     {
         int valueCount = newValues == null ? 30 : Mathf.Max(2, newValues.Length);
         values = new float[valueCount];
@@ -23,14 +25,14 @@ public void SetValues(float[] newValues, Color newLineColor)
         SetVerticesDirty();
     }
 
-protected override void OnPopulateMesh(VertexHelper vh)
+    protected override void OnPopulateMesh(VertexHelper vh)
     {
         vh.Clear();
         Rect r = rectTransform.rect;
-        float left = r.xMin + 8f;
-        float right = r.xMax - 8f;
-        float bottom = r.yMin + 8f;
-        float top = r.yMax - 8f;
+        float left = r.xMin + PlotInset;
+        float right = r.xMax - PlotInset;
+        float bottom = r.yMin + PlotInset;
+        float top = r.yMax - PlotInset;
 
         for (int i = 0; i <= 4; i++)
         {
@@ -47,18 +49,35 @@ protected override void OnPopulateMesh(VertexHelper vh)
             gridColor);
         if (values == null || values.Length < 2) return;
 
-        bool hasPrevious = false;
+        int previousIndex = -1;
         Vector2 previousPoint = Vector2.zero;
         for (int i = 0; i < values.Length; i++)
         {
-            if (float.IsNaN(values[i])) { hasPrevious=false; continue; }
+            if (float.IsNaN(values[i]) || float.IsInfinity(values[i])) continue;
             Vector2 point = new Vector2(
                 Mathf.Lerp(left, right, i / (float)(values.Length - 1)),
                 Mathf.Lerp(bottom, top, Mathf.Clamp01(values[i] / 100f)));
-            if (hasPrevious) AddLine(vh, previousPoint, point, lineThickness, lineColor);
+            if (previousIndex >= 0)
+            {
+                if (i == previousIndex + 1) AddLine(vh, previousPoint, point, lineThickness, lineColor);
+                else AddDashedLine(vh, previousPoint, point);
+            }
             AddPoint(vh, point, lineThickness * 1.25f, lineColor);
             previousPoint = point;
-            hasPrevious = true;
+            previousIndex = i;
+        }
+    }
+
+    private void AddDashedLine(VertexHelper vh, Vector2 from, Vector2 to)
+    {
+        float length = Vector2.Distance(from, to);
+        if (length <= 0f) return;
+        int dashes = Mathf.Clamp(Mathf.CeilToInt(length / 18f), 2, 60);
+        for (int dash = 0; dash < dashes; dash++)
+        {
+            float start = dash / (float)dashes;
+            float end = Mathf.Min(1f, (dash + .6f) / dashes);
+            AddLine(vh, Vector2.Lerp(from, to, start), Vector2.Lerp(from, to, end), lineThickness, lineColor);
         }
     }
 
@@ -76,7 +95,7 @@ protected override void OnPopulateMesh(VertexHelper vh)
     }
 
 
-private static void AddPoint(VertexHelper vh, Vector2 center, float radius, Color color)
+    private static void AddPoint(VertexHelper vh, Vector2 center, float radius, Color color)
     {
         const int segments = 12;
         int start = vh.currentVertCount;

@@ -1,9 +1,12 @@
 using UnityEngine;
+#if !UNITY_WEBGL || UNITY_EDITOR
 using Mediapipe.Unity.Sample.HandLandmarkDetection;
 using Mediapipe.Tasks.Components.Containers;
+#endif
 
 public class HandMoleInteraction : MonoBehaviour
 {
+#if !UNITY_WEBGL || UNITY_EDITOR
     public HandLandmarkerRunner handDataSource;
     public MoleManager moleManager;
 
@@ -181,4 +184,5 @@ public class HandMoleInteraction : MonoBehaviour
     {
         return new Vector3(landmark.x, landmark.y, landmark.z);
     }
+#endif
 }
