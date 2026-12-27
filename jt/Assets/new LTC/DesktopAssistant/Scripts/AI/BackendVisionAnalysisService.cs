@@ -67,6 +67,9 @@ namespace LTC.DesktopAssistant.AI
             string capturedAtUtc, string question, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+            return await OllamaVisionAnalysis.AnalyzeAsync(jpegImage, question, settings.requestTimeoutSeconds, cancellationToken);
+#else
             if (jpegImage == null || jpegImage.Length == 0)
                 throw new ArgumentException("沒有可分析的 JPEG 圖片。");
             var (baseUrl, accessToken) = await GetBackendSessionAsync(cancellationToken);
@@ -114,6 +117,7 @@ namespace LTC.DesktopAssistant.AI
             }
 
             return ParseResponse(request.downloadHandler.text);
+#endif
         }
 
         static async Task<(string BaseUrl, string Token)> GetBackendSessionAsync(CancellationToken cancellationToken, bool useTaigi = false)
@@ -166,7 +170,7 @@ namespace LTC.DesktopAssistant.AI
         }
 #endif
 
-        static async Task SendAsync(UnityWebRequest request, CancellationToken cancellationToken)
+        internal static async Task SendAsync(UnityWebRequest request, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             UnityWebRequestAsyncOperation operation = request.SendWebRequest();

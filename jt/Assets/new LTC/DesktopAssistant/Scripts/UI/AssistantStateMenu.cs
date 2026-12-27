@@ -363,6 +363,16 @@ namespace LTC.DesktopAssistant
 
         IEnumerator SubmitAfterRender()
         {
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+            // 查詢自己的統計時只需要文字，直接送出，不擷取遊戲畫面。
+            if (OllamaVisionAnalysis.IsRecordQuestion(pendingQuestion))
+            {
+                string recordQuestion = pendingQuestion;
+                pendingQuestion = null;
+                SendQuestion(recordQuestion, null, null);
+                yield break;
+            }
+#endif
             // 遊戲內擷取等到該影格繪製完成，避免輸入框進入傳送的截圖。
             Capture.ScreenCaptureFrame frame = null;
             if (vision == null)
@@ -418,18 +428,23 @@ namespace LTC.DesktopAssistant
             SetReply("正在回答…");
             try
             {
+                bool records = false;
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+                records = OllamaVisionAnalysis.IsRecordQuestion(question);
+#else
                 if (vision != null && vision.IsUsingMockService)
                 {
                     SetReply("請在設定中切換到 AI 後端後再送出。");
                     input.text = question;
                     return;
                 }
-                if (vision != null)
+#endif
+                if (!records && vision != null)
                     frame = await vision.CaptureForQuestionAsync(cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
-                jpeg ??= VisionFrameEncoder.EncodeJpeg(frame, 1280, 72);
+                if (!records) jpeg ??= VisionFrameEncoder.EncodeJpeg(frame, 1280, 72);
                 var service = new BackendVisionAnalysisService(gameVisionSettings);
-                var result = await service.AnalyzeAsync(jpeg, frame.SourceName, frame.CapturedAtUtc.ToString("O"), question, cancellation.Token);
+                var result = await service.AnalyzeAsync(jpeg, frame?.SourceName, frame?.CapturedAtUtc.ToString("O"), question, cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 result.Normalize(.65f);
                 SetReply(Describe(result));

@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "LTC 後台地端分析",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0XBvpHYGu7Me6Kt6htaU3qRbNVK8ydaxdG+MlwOXdHS36zMFn7AahsUDTmXNWwRPPYG0VyuR0Z5MM7FSSRTEnRnsf2xY0h93l3Zyd9LguAkOHSZBQAGhlqWu/Xl+nyc8UJQUTXfNLfEv+vEmUoCRG5HsDOi7LMfVOglncfF2kqA1jWCGWLQXDAkev1cjYtfnznS9VWLC44SPfEx44gVzJR4X5nJNEvL6RWsF2UKM1sqHNhZk5pCOkfKQckh+pxsgEgZu5dMpVArqGCZVOj2xz8Pg3r3Y6+8EzAWR4SKb5sNE8CAdWHzH7jIZUbLs1YZ8/456eeC0It15i87gUXOhpwIDAQAB",
+  "description": "使用本機 Ollama 分析已登入的 LTC 後台營運摘要。",
+  "permissions": ["activeTab", "scripting"],
+  "host_permissions": ["http://127.0.0.1:11434/*"],
+  "action": { "default_popup": "popup.html" }
+}

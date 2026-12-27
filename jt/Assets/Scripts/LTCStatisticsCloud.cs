@@ -21,13 +21,15 @@ public static class LTCStatisticsCloud
         public GameCount[] games; public Point[] trend; public Cohort cohort;
     }
     public static readonly string[] Codes={"STP","ORD","SUM","CRD","PIP","SUP","QIZ","GOP"};
+    public static string RequestPath(int days, int game) =>
+        "/api/v1/player/statistics?days=" + days + "&gameCode=" + (game < 0 ? "" : Codes[game]);
     public static IEnumerator Fetch(int days,int game,Action<Response,string> completed)
     {
         var identity=PlayerIdentityService.Current;
         if(!identity.IsReady || string.IsNullOrEmpty(identity.AccessToken)){completed(null,"尚未完成玩家登入，請稍後重新整理。");yield break;}
         string owner=identity.PlayerId,token=identity.AccessToken;
         string baseUrl=PlayerPrefs.GetString(PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").Trim().TrimEnd('/');
-        string url=baseUrl+"/api/v1/player/statistics?days="+days+"&gameCode="+(game<0?"":Codes[game]);
+        string url=baseUrl+RequestPath(days,game);
         using(var request=UnityWebRequest.Get(url)){
             request.SetRequestHeader("Authorization","Bearer "+token);request.timeout=15;
             yield return request.SendWebRequest();

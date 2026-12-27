@@ -57,6 +57,10 @@ public static class LTCOllamaBootstrap
                     WindowStyle = ProcessWindowStyle.Hidden
                 };
                 startInfo.EnvironmentVariables["OLLAMA_HOST"] = "127.0.0.1:11434";
+                startInfo.EnvironmentVariables["OLLAMA_NO_CLOUD"] = "1";
+                // 只允許 LTC 後台擴充功能的固定來源存取本機模型。
+                startInfo.EnvironmentVariables["OLLAMA_ORIGINS"] =
+                    "chrome-extension://lachbdfpbhgddnfmncfmpccflfoobcji";
                 // Keep the local service available across scene changes and editor Play sessions.
                 using (Process.Start(startInfo)) { }
                 DateTime deadline = DateTime.UtcNow.AddSeconds(15);
