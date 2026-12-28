@@ -96,16 +96,16 @@ func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience 
 	}
 	defer tx.Rollback()
 
+	var guestOwner string
 	if guestAuthUID != "" {
 		guest, sessionErr := lookupPlayerSession(ctx, p.GuestSessionToken)
 		if sessionErr != nil {
 			return nil, sessionErr
 		}
-		var owner string
-		if err = tx.QueryRow(ctx, `SELECT TRIM(p_id) FROM player WHERE auth_uid=$1 FOR UPDATE`, guestAuthUID).Scan(&owner); err != nil || owner != guest.PlayerID {
+		if err = tx.QueryRow(ctx, `SELECT TRIM(p_id) FROM player WHERE auth_uid=$1 FOR UPDATE`, guestAuthUID).Scan(&guestOwner); err != nil || guestOwner != guest.PlayerID {
 			return nil, unauthenticated("active guest session is required to transfer the installation")
 		}
-		if _, err = tx.Exec(ctx, `DELETE FROM player_access_session WHERE player_id=$1`, owner); err != nil {
+		if _, err = tx.Exec(ctx, `DELETE FROM player_access_session WHERE player_id=$1`, guestOwner); err != nil {
 			return nil, err
 		}
 	}
@@ -145,71 +145,8 @@ func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience 
 		return nil, err
 	}
 
-	// When both a guest row and a Google row already exist, merge every record
-	// owned by this installation into the Google player before deleting the guest.
-	if guestAuthUID != "" {
-		if _, err = tx.Exec(ctx, `
-			UPDATE player target
-			SET birth_dt = COALESCE(target.birth_dt, guest.birth_dt),
-				sex_cd = COALESCE(target.sex_cd, guest.sex_cd),
-				edu_yrs = COALESCE(target.edu_yrs, guest.edu_yrs)
-			FROM player guest
-			WHERE target.p_id = $1 AND guest.auth_uid = $2 AND guest.p_id <> $1
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			INSERT INTO inventory (p_id, i_id, qty)
-			SELECT $1, source.i_id, source.qty
-			FROM inventory source
-			JOIN player guest ON guest.p_id = source.p_id
-			WHERE guest.auth_uid = $2 AND guest.p_id <> $1
-			ON CONFLICT (p_id, i_id) DO UPDATE SET qty = inventory.qty + EXCLUDED.qty
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			UPDATE game_session SET p_id = $1
-			WHERE p_id IN (SELECT p_id FROM player WHERE auth_uid = $2 AND p_id <> $1)
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			UPDATE coin_tx SET p_id = $1
-			WHERE p_id IN (SELECT p_id FROM player WHERE auth_uid = $2 AND p_id <> $1)
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			UPDATE wallet target SET bal = target.bal + source.bal
-			FROM wallet source
-			JOIN player guest ON guest.p_id = source.p_id
-			WHERE target.p_id = $1 AND guest.auth_uid = $2 AND guest.p_id <> $1
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			DELETE FROM inventory
-			WHERE p_id IN (SELECT p_id FROM player WHERE auth_uid = $2 AND p_id <> $1)
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			DELETE FROM wallet
-			WHERE p_id IN (SELECT p_id FROM player WHERE auth_uid = $2 AND p_id <> $1)
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `
-			INSERT INTO level_progress (p_id, catalog, level_id)
-			SELECT $1, progress.catalog, progress.level_id
-			FROM level_progress progress JOIN player guest ON guest.p_id=progress.p_id
-			WHERE guest.auth_uid=$2 AND guest.p_id<>$1
-			ON CONFLICT DO NOTHING
-		`, playerID, guestAuthUID); err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec(ctx, `DELETE FROM player WHERE auth_uid = $2 AND p_id <> $1`, playerID, guestAuthUID); err != nil {
+	if guestOwner != "" && guestOwner != playerID {
+		if err = mergeGuestPlayer(ctx, tx, playerID, guestOwner); err != nil {
 			return nil, err
 		}
 	}
