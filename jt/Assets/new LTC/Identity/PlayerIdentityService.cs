@@ -262,6 +262,37 @@ namespace LTC.Identity
                 ? string.Empty : InstallationUid;
             payload.expectedPlayerId = switchAccount ? string.Empty : ExpectedGooglePlayer;
             payload.displayName = switchAccount ? string.Empty : ResolveDisplayName();
+            if (!string.IsNullOrEmpty(payload.installationUid) && IsReady && AuthProvider == "guest" && AccessToken.Length == 43)
+                payload.guestSessionToken = AccessToken;
+            if (!string.IsNullOrEmpty(payload.installationUid) && string.IsNullOrEmpty(payload.guestSessionToken))
+            {
+                // 先確認目前安裝的訪客工作階段，後端才會移轉原本的玩家資料。
+                var guestPayload = new GuestSignInRequest { installationUid = InstallationUid, displayName = payload.displayName };
+                using (var guestRequest = new UnityWebRequest(ApiBaseUrl + "/api/v2/auth/guest", UnityWebRequest.kHttpVerbPOST))
+                {
+                    guestRequest.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(guestPayload)));
+                    guestRequest.downloadHandler = new DownloadHandlerBuffer();
+                    guestRequest.SetRequestHeader("Content-Type", "application/json");
+                    guestRequest.timeout = 10;
+                    guestRequest.redirectLimit = 0;
+                    yield return guestRequest.SendWebRequest();
+                    if (guestRequest.result == UnityWebRequest.Result.Success)
+                    {
+                        try
+                        {
+                            var guest = JsonUtility.FromJson<PlayerSessionResponse>(guestRequest.downloadHandler.text);
+                            if (IsCompleteSession(guest)) payload.guestSessionToken = guest.accessToken;
+                        }
+                        catch (ArgumentException) { }
+                    }
+                }
+                if (string.IsNullOrEmpty(payload.guestSessionToken))
+                {
+                    googleSignInRoutine = null;
+                    completed?.Invoke(false, "無法驗證原訪客資料，請確認連線後重新登入。");
+                    yield break;
+                }
+            }
             byte[] body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(payload));
             using (var request = new UnityWebRequest(ApiBaseUrl + path, UnityWebRequest.kHttpVerbPOST))
             {
@@ -459,8 +490,9 @@ namespace LTC.Identity
         {
             try
             {
+                PlayerCredentialStorage.ClearLegacyBackup(SessionFilePath);
                 if (!File.Exists(SessionFilePath)) return false;
-                var cached = JsonUtility.FromJson<CachedSession>(File.ReadAllText(SessionFilePath));
+                var cached = JsonUtility.FromJson<CachedSession>(PlayerCredentialStorage.Read(SessionFilePath));
                 if (cached != null && cached.authProvider == "google" && string.IsNullOrEmpty(ExpectedGooglePlayer)) RememberGoogleIdentity(cached.playerId);
                 if (PlayerPrefs.GetInt(GoogleRequiredKey, 0) == 1 &&
                     (cached == null || cached.authProvider != "google" ||
@@ -513,10 +545,8 @@ namespace LTC.Identity
                     expiresAtUtc = response.expiresAtUtc,
                     authProvider = provider
                 };
-                string temporaryPath = SessionFilePath + ".tmp";
-                File.WriteAllText(temporaryPath, JsonUtility.ToJson(cached), Encoding.UTF8);
-                if (File.Exists(SessionFilePath)) File.Replace(temporaryPath, SessionFilePath, SessionFilePath + ".previous");
-                else File.Move(temporaryPath, SessionFilePath);
+                PlayerCredentialStorage.Write(SessionFilePath, JsonUtility.ToJson(cached));
+                File.Delete(SessionFilePath + ".previous");
             }
             catch (Exception exception)
             {
@@ -526,7 +556,12 @@ namespace LTC.Identity
 
         void DeleteCachedSession()
         {
-            try { if (File.Exists(SessionFilePath)) File.Delete(SessionFilePath); }
+            try
+            {
+                File.Delete(SessionFilePath);
+                File.Delete(SessionFilePath + ".previous");
+                File.Delete(SessionFilePath + ".tmp");
+            }
             catch (Exception exception) { Debug.LogWarning("無法清除過期登入狀態：" + exception.Message); }
         }
 
@@ -558,15 +593,20 @@ namespace LTC.Identity
             Directory.CreateDirectory(IdentityDirectory);
             if (File.Exists(InstallationFilePath))
             {
-                string existing = File.ReadAllText(InstallationFilePath).Trim();
-                if (IsValidInstallationUid(existing)) return existing;
+                try
+                {
+                    string existing = PlayerCredentialStorage.Read(InstallationFilePath).Trim();
+                    if (IsValidInstallationUid(existing)) return existing;
+                }
+                catch (Exception exception)
+                {
+                    Debug.LogWarning("無法解鎖本機安裝憑證：" + exception.GetType().Name);
+                    return string.Empty;
+                }
             }
 
             string created = CreateRandomInstallationUid();
-            string temporaryPath = InstallationFilePath + ".tmp";
-            File.WriteAllText(temporaryPath, created, Encoding.UTF8);
-            if (File.Exists(InstallationFilePath)) File.Delete(InstallationFilePath);
-            File.Move(temporaryPath, InstallationFilePath);
+            PlayerCredentialStorage.Write(InstallationFilePath, created);
             return created;
         }
 
@@ -605,6 +645,7 @@ namespace LTC.Identity
         [Serializable]
         sealed class GoogleSignInRequest
         {
+            public string guestSessionToken;
             public string expectedPlayerId;
             public string idToken;
             public string authorizationCode;
