@@ -22,9 +22,6 @@ func GetDashboardOverview(ctx context.Context, p *DashboardAuthParams) (*Dashboa
 	if p == nil {
 		return nil, unauthenticated("admin login required")
 	}
-	if _, err := requireAdminCookieHeader(p.Cookie); err != nil {
-		return nil, unauthenticated("admin login required")
-	}
 	ctx, scopeErr := authorizedDashboardScope(ctx, p.Cookie, p.InstitutionID)
 	if scopeErr != nil {
 		return nil, scopeErr
@@ -123,7 +120,7 @@ func loadDashboardOverview(ctx context.Context) (*DashboardOverview, error) {
 	}
 
 	if err := dashboardQueryRow(ctx, `SELECT COUNT(*) FILTER (WHERE NOT COALESCE(r.resolved,FALSE) AND q.score<60), COUNT(*) FILTER (WHERE r.resolved=TRUE)
- FROM (SELECT s.s_id, ROUND(AVG(m.m_val)) AS score FROM game_session s LEFT JOIN metric m ON m.s_id=s.s_id AND m.metric_cd='TPI' GROUP BY s.s_id) q
+ FROM (SELECT s.s_id, ROUND(AVG(m.m_val)) AS score FROM game_session s LEFT JOIN metric m ON m.s_id=s.s_id AND m.metric_cd='TPI' AND m.evidence_source='verified' AND m.valid_yn GROUP BY s.s_id) q
  LEFT JOIN admin_review_task r ON r.s_id=q.s_id`).Scan(&overview.ActiveAlerts, &overview.ResolvedAlerts); err != nil {
 		return nil, err
 	}
@@ -208,7 +205,7 @@ func loadAdminPlayerSummary(ctx context.Context, playerID string) (*AdminPlayerS
 			COALESCE(w.bal, 0)::int,
 			COUNT(DISTINCT s.s_id)::int,
 			COALESCE(ROUND(AVG(m.m_val)::numeric, 1)::float8, 0),
-			(COUNT(m.m_id) FILTER (WHERE m.m_val < 60))::int,
+			(COUNT(m.m_id) FILTER (WHERE m.m_val < 60 AND m.evidence_source='verified' AND m.valid_yn))::int,
 			TO_CHAR(p.create_dt, 'YYYY-MM-DD'),
 			TO_CHAR(p.last_seen_ts AT TIME ZONE 'Asia/Taipei', 'YYYY-MM-DD HH24:MI'),
 			COALESCE(TO_CHAR(MAX(s.done_dt), 'YYYY-MM-DD'), '')
@@ -497,6 +494,7 @@ func loadDashboardTaskList(ctx context.Context, resolved bool) ([]DashboardTask,
 		JOIN game_session s ON s.s_id = m.s_id
  LEFT JOIN admin_review_task r ON r.s_id=s.s_id
 		WHERE m.metric_cd = 'TPI' AND COALESCE(r.resolved,FALSE)=$1
+		  AND ($1 OR (m.evidence_source='verified' AND m.valid_yn))
 		  GROUP BY s.s_id, s.game_cd, s.done_dt, s.p_id, r.owner_email, r.notes, r.updated_ts
  HAVING $1::boolean OR ROUND(AVG(m.m_val)) < 60
 		ORDER BY CASE WHEN $1 THEN r.updated_ts END DESC, s.done_dt DESC, s.s_id ASC
@@ -959,7 +957,7 @@ const dashboardHTML = `<!doctype html>
         </article>
         <article class="panel" id="adminAccess" data-permission="users" hidden>
           <div class="panel-head"><div><h2>權限與稽核</h2><div class="muted">新增或編輯可登入後台的 Google 帳號及權限</div></div></div>
-          <form class="access-form" id="adminUserForm" autocomplete="off">
+          <form class="access-form" id="adminUserForm" data-permission="roles" hidden autocomplete="off">
             <input class="control" id="adminGoogleEmail" name="googleEmail" type="email" placeholder="Google 帳號 email" aria-label="Google 帳號 email" required>
             <input class="control" id="adminDisplayName" name="displayName" placeholder="顯示名稱" aria-label="顯示名稱">
             <select class="control" id="adminRole" name="role" aria-label="後台角色"><option value="operator">營運管理員</option><option value="viewer">檢視者</option><option value="admin">系統管理員</option><option value="institution_staff">機構人員</option></select>
@@ -1037,7 +1035,7 @@ function closePlayerPicker(){byId('playerPicker').hidden=true}
 async function searchPlayer(event){event.preventDefault();if(!currentPermissions?.queryPlayers)return;comparisons.player.version++;comparisons.player.pending=false;closePlayerPicker();const input=byId('playerIdInput');const playerID=input.value.trim().toUpperCase();input.value=playerID;if(!/^P\d{6}$/.test(playerID)){showPlayerMessage('玩家資料查詢','請輸入 P000000 格式的玩家 ID。','warn');return}comparisons.player.playerID=playerID;comparisons.player.result=null;playerComparisonShell(playerID);await loadComparison('player')}
 
 function showAccessMessage(body,level){const box=byId('adminAccessMessage');box.hidden=false;box.className='access-message '+(level==='risk'?'risk':level==='warn'?'warn':'');box.textContent=body}
-function renderAdminAccess(data){state.access=data;const message=byId('adminAccessMessage');if(message.classList.contains('risk'))message.hidden=true;const users=data.adminUsers||[];byId('adminUsersEmpty').style.display=users.length?'none':'block';byId('adminUsersBody').innerHTML=users.map(user=>'<tr><td><strong>'+esc(user.googleEmail)+'</strong><div class="muted">'+esc(user.displayName||'未填顯示名稱')+'</div></td><td>'+esc(user.roleLabel||user.role)+'</td><td>'+esc(user.institutionName||'未分配')+'</td><td><span class="pill '+(user.active?'neutral':'warn')+'">'+esc(user.status||'啟用')+'</span></td><td>'+esc(user.updatedAt||'-')+'</td><td><button class="secondary-btn" type="button" data-edit-admin="'+user.id+'">編輯</button></td></tr>').join('');if(byId('adminAuditList').scrollTop===0&&!auditHistory.loading){auditHistory.version++;auditHistory.logs=data.auditLogs||[];auditHistory.hasMore=auditHistory.logs.length===20;renderAuditHistory()}}
+function renderAdminAccess(data){state.access=data;const message=byId('adminAccessMessage');if(message.classList.contains('risk'))message.hidden=true;const users=data.adminUsers||[];byId('adminUsersEmpty').style.display=users.length?'none':'block';byId('adminUsersBody').innerHTML=users.map(user=>'<tr><td><strong>'+esc(user.googleEmail)+'</strong><div class="muted">'+esc(user.displayName||'未填顯示名稱')+'</div></td><td>'+esc(user.roleLabel||user.role)+'</td><td>'+esc(user.institutionName||'未分配')+'</td><td><span class="pill '+(user.active?'neutral':'warn')+'">'+esc(user.status||'啟用')+'</span></td><td>'+esc(user.updatedAt||'-')+'</td><td><button class="secondary-btn" type="button" data-edit-admin="'+user.id+'"'+(currentPermissions?.manageRoles?'':' hidden')+'>編輯</button></td></tr>').join('');if(byId('adminAuditList').scrollTop===0&&!auditHistory.loading){auditHistory.version++;auditHistory.logs=data.auditLogs||[];auditHistory.hasMore=auditHistory.logs.length===20;renderAuditHistory()}}
 async function readAPIError(response,fallback){try{const body=await response.json();return body.message||body.error||fallback}catch(error){return fallback}}
 const auditHistory={logs:[],loading:false,hasMore:false,version:0};
 function sizeAuditHistory(){const list=byId('adminAuditList'),items=[...list.children].slice(0,5);if(items.length)list.style.maxHeight=(items.reduce((n,item)=>n+item.getBoundingClientRect().height,0)+8*(items.length-1))+'px'}

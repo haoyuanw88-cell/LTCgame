@@ -25,60 +25,20 @@ type AuthParams struct {
 }
 
 type AuthData struct {
-	PlayerID string
+	PlayerID    string
+	SessionHash string
 }
 
-// AuthHandler validates the short-lived bearer token returned by guest sign-in.
-// Google/Firebase can replace token issuance later without changing game APIs.
-//
 //encore:authhandler
-func AuthHandler(_ context.Context, p *AuthParams) (encoreauth.UID, *AuthData, error) {
+func AuthHandler(ctx context.Context, p *AuthParams) (encoreauth.UID, *AuthData, error) {
 	if p == nil || !strings.HasPrefix(p.Authorization, "Bearer ") {
 		return "", nil, unauthenticated("missing bearer token")
 	}
-	playerID, err := verifyAccessToken(strings.TrimSpace(strings.TrimPrefix(p.Authorization, "Bearer ")))
+	session, err := lookupPlayerSession(ctx, strings.TrimSpace(strings.TrimPrefix(p.Authorization, "Bearer ")))
 	if err != nil {
-		return "", nil, unauthenticated("invalid or expired bearer token")
+		return "", nil, err
 	}
-	return encoreauth.UID(playerID), &AuthData{PlayerID: playerID}, nil
-}
-
-func issueAccessToken(playerID string, expiresAt time.Time) string {
-	payload := fmt.Sprintf("v2.%s.%d", playerID, expiresAt.Unix())
-	signature := signToken(payload)
-	return payload + "." + signature
-}
-
-func verifyAccessToken(token string) (string, error) {
-	parts := strings.Split(token, ".")
-	if len(parts) != 4 || (parts[0] != "v1" && parts[0] != "v2") {
-		return "", fmt.Errorf("invalid token format")
-	}
-	payload := strings.Join(parts[:3], ".")
-	expected, err := base64.RawURLEncoding.DecodeString(signToken(payload))
-	if err != nil {
-		return "", err
-	}
-	actual, err := base64.RawURLEncoding.DecodeString(parts[3])
-	if err != nil || !hmac.Equal(expected, actual) {
-		return "", fmt.Errorf("invalid token signature")
-	}
-	expiresUnix, err := strconv.ParseInt(parts[2], 10, 64)
-	if err != nil || time.Now().Unix() >= expiresUnix {
-		return "", fmt.Errorf("expired token")
-	}
-	playerID := parts[1]
-	if parts[0] == "v1" {
-		legacyID, parseErr := strconv.ParseInt(parts[1], 10, 64)
-		if parseErr != nil || legacyID <= 0 {
-			return "", fmt.Errorf("invalid legacy player id")
-		}
-		playerID = fmt.Sprintf("P%06d", legacyID)
-	}
-	if !validPlayerID(playerID) {
-		return "", fmt.Errorf("invalid player id")
-	}
-	return playerID, nil
+	return encoreauth.UID(session.PlayerID), session, nil
 }
 
 func signToken(payload string) string {

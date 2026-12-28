@@ -99,13 +99,19 @@ func TestAdminRoleAuthorization(t *testing.T) {
 	for _, role := range []string{"admin", "operator"} {
 		cookie := cookies[role]
 		permissions, err := GetAdminPermissions(ctx, &DashboardAuthParams{Cookie: cookie})
-		if err != nil || !permissions.ManageUsers || !permissions.ManageInstitutions || !permissions.QueryPlayers {
+		if err != nil || !permissions.ManageUsers || !permissions.ManageInstitutions || !permissions.QueryPlayers || permissions.ManageRoles != (role == "admin") {
 			t.Fatalf("%s lacks full access: %+v %v", role, permissions, err)
 		}
 		if _, err = GetAdminAccess(ctx, &DashboardAuthParams{Cookie: cookie}); err != nil {
 			t.Fatal(err)
 		}
 		user, err := CreateAdminUser(ctx, &CreateAdminUserRequest{Cookie: cookie, GoogleEmail: prefix + "-managed-" + role + "@example.com", Role: "admin"})
+		if role == "operator" {
+			deny(err)
+			_, err = AssignInstitution(ctx, &AssignInstitutionRequest{Cookie: cookie, Kind: "staff", MemberID: "1", InstitutionID: institution})
+			deny(err)
+			continue
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

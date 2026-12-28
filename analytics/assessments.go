@@ -11,6 +11,7 @@ import (
 const (
 	maxTrialsPerAssessment  = 1000
 	maxMetricsPerAssessment = 100
+	maxDailyAssessmentCoins = 500
 )
 
 // StartAssessment reserves a short, server-issued session identifier. The
@@ -37,7 +38,8 @@ func StartAssessment(ctx context.Context, p *StartAssessmentRequest) (*StartAsse
 		return nil, err
 	}
 	sessionID = strings.TrimSpace(sessionID)
-	expiresAt := time.Now().UTC().Add(accessTokenLifetime)
+	// Keep offline assessment uploads compatible independently of login expiry.
+	expiresAt := time.Now().UTC().Add(30 * 24 * time.Hour)
 	return &StartAssessmentResponse{
 		SessionID:    sessionID,
 		SessionToken: issueAssessmentToken(playerID, sessionID, gameCode, expiresAt),
@@ -159,8 +161,8 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 			continue
 		}
 		if _, err = tx.Exec(ctx, `
-			INSERT INTO metric (s_id, dmn_cd, metric_cd, m_val, valid_yn, calc_ver)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			INSERT INTO metric (s_id, dmn_cd, metric_cd, m_val, valid_yn, calc_ver, evidence_source)
+			VALUES ($1, $2, $3, $4, $5, $6, 'client_reported')
 			ON CONFLICT (s_id, dmn_cd, metric_cd) DO UPDATE SET
 				m_val = EXCLUDED.m_val,
 				valid_yn = EXCLUDED.valid_yn, calc_ver = EXCLUDED.calc_ver
@@ -176,6 +178,18 @@ func SubmitAssessment(ctx context.Context, p *AssessmentRequest) (*AssessmentRes
 	}
 
 	walletBalance := 0
+	if rewardCoins > 0 {
+		// 遊戲事件由客户端回報。以伺服器入帳日期限制技術上可重複取得的獎勵。
+		if err = tx.QueryRow(ctx, `SELECT bal FROM wallet WHERE p_id=$1 FOR UPDATE`, playerID).Scan(&walletBalance); err != nil {
+			return nil, err
+		}
+		var dailyCoins int
+		if err = tx.QueryRow(ctx, `SELECT COALESCE(SUM(amt),0) FROM coin_tx
+			WHERE p_id=$1 AND src_cd='GAM' AND create_ts >= date_trunc('day', NOW(), 'Asia/Taipei')`, playerID).Scan(&dailyCoins); err != nil {
+			return nil, err
+		}
+		rewardCoins = min(rewardCoins, maxInt(0, maxDailyAssessmentCoins-dailyCoins))
+	}
 	if rewardCoins > 0 {
 		result, rewardErr := tx.Exec(ctx, `
 			INSERT INTO coin_tx (p_id, amt, src_cd, op_id, s_id)

@@ -209,8 +209,8 @@ func AssignInstitution(ctx context.Context, p *AssignInstitutionRequest) (*Insti
 	if !session.ManageInstitutions {
 		return nil, denied("此角色不可修改機構或歸屬")
 	}
-	if p.Kind == "staff" && !session.ManageUsers {
-		return nil, denied("只有系統管理員或營運管理員可變更人員歸屬")
+	if p.Kind == "staff" && !session.ManageRoles {
+		return nil, denied("只有系統管理員可變更人員歸屬")
 	}
 	if p.InstitutionID < 0 {
 		return nil, invalidArgument("invalid institution")
@@ -277,6 +277,7 @@ func AssignInstitution(ctx context.Context, p *AssignInstitutionRequest) (*Insti
 }
 
 type institutionScopeKey struct{}
+type verifiedEvidenceKey struct{}
 
 func withInstitutionScope(ctx context.Context, raw string) (context.Context, error) {
 	var id int64
@@ -304,7 +305,8 @@ func withInstitutionScope(ctx context.Context, raw string) (context.Context, err
 func scopedDashboardSQL(ctx context.Context, query string, args []interface{}) (string, []interface{}) {
 	id, _ := ctx.Value(institutionScopeKey{}).(int64)
 	dates, hasDates := ctx.Value(dashboardDateKey{}).(dashboardDates)
-	if id == 0 && !hasDates {
+	verified, _ := ctx.Value(verifiedEvidenceKey{}).(bool)
+	if id == 0 && !hasDates && !verified {
 		return query, args
 	}
 	playerFilter, sessionFilter := "TRUE", "TRUE"
@@ -316,9 +318,13 @@ func scopedDashboardSQL(ctx context.Context, query string, args []interface{}) (
 		args = append(args, dates.start, dates.end)
 		sessionFilter = fmt.Sprintf("s.done_dt >= $%d::date AND s.done_dt <= $%d::date", len(args)-1, len(args))
 	}
+	metricFilter := "TRUE"
+	if verified {
+		metricFilter = "m.evidence_source='verified' AND m.valid_yn=TRUE"
+	}
 	prefix := fmt.Sprintf(`WITH player AS (SELECT * FROM public.player WHERE %s),
  game_session AS (SELECT s.* FROM public.game_session s JOIN player p ON p.p_id=s.p_id WHERE %s),
- metric AS (SELECT m.* FROM public.metric m JOIN game_session s ON s.s_id=m.s_id) `, playerFilter, sessionFilter)
+ metric AS (SELECT m.* FROM public.metric m JOIN game_session s ON s.s_id=m.s_id WHERE %s) `, playerFilter, sessionFilter, metricFilter)
 	query = strings.TrimSpace(query)
 	if strings.HasPrefix(query, "WITH ") {
 		query = ", " + strings.TrimPrefix(query, "WITH ")

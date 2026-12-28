@@ -8,7 +8,7 @@ type DashboardAuthParams struct {
 }
 
 type GuestSignInRequest struct {
-	InstallationUID string `json:"installationUid"`
+	InstallationUID string `json:"installationUid" encore:"sensitive"`
 	DisplayName     string `json:"displayName"`
 }
 
@@ -16,11 +16,12 @@ type GuestSignInRequest struct {
 // desktop login flow. The installation id is used only to convert an existing
 // guest player into the Google player on first sign-in, preserving game data.
 type GoogleSignInRequest struct {
-	ExpectedPlayerID string `json:"expectedPlayerId"`
-	IDToken          string `json:"idToken" encore:"sensitive"`
-	Nonce            string `json:"nonce"`
-	InstallationUID  string `json:"installationUid"`
-	DisplayName      string `json:"displayName"`
+	GuestSessionToken string `json:"guestSessionToken" encore:"sensitive"`
+	ExpectedPlayerID  string `json:"expectedPlayerId"`
+	IDToken           string `json:"idToken" encore:"sensitive"`
+	Nonce             string `json:"nonce" encore:"sensitive"`
+	InstallationUID   string `json:"installationUid" encore:"sensitive"`
+	DisplayName       string `json:"displayName"`
 }
 
 type PlayerSessionResponse struct {

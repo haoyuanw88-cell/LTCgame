@@ -27,7 +27,7 @@ func TestReviewTaskWorkflow(t *testing.T) {
 	if err := db.QueryRow(ctx, `INSERT INTO game_session(p_id,game_cd,done_dt,dur_ms) VALUES($1,'TST',CURRENT_DATE,1000) RETURNING s_id`, player).Scan(&session); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn) VALUES($1,'VWM','TPI',40,TRUE)`, session); err != nil {
+	if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn,evidence_source) VALUES($1,'VWM','TPI',40,TRUE,'verified')`, session); err != nil {
 		t.Fatal(err)
 	}
 	find := func() *DashboardTask {

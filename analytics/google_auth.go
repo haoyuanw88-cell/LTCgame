@@ -71,6 +71,9 @@ func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience 
 	if verifiedNonce == "" || verifiedNonce != nonce {
 		return nil, unauthenticated("Google identity token nonce does not match")
 	}
+	if err = consumeGoogleCredential(ctx, verified.Subject, verified.Audience, verifiedNonce, time.Unix(verified.Expires, 0)); err != nil {
+		return nil, err
+	}
 
 	displayName := googleDisplayName(verified.Claims, p.DisplayName)
 	googleAuthUID := hashIdentifier("google:" + verified.Subject)
@@ -92,6 +95,20 @@ func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience 
 		return nil, err
 	}
 	defer tx.Rollback()
+
+	if guestAuthUID != "" {
+		guest, sessionErr := lookupPlayerSession(ctx, p.GuestSessionToken)
+		if sessionErr != nil {
+			return nil, sessionErr
+		}
+		var owner string
+		if err = tx.QueryRow(ctx, `SELECT TRIM(p_id) FROM player WHERE auth_uid=$1 FOR UPDATE`, guestAuthUID).Scan(&owner); err != nil || owner != guest.PlayerID {
+			return nil, unauthenticated("active guest session is required to transfer the installation")
+		}
+		if _, err = tx.Exec(ctx, `DELETE FROM player_access_session WHERE player_id=$1`, owner); err != nil {
+			return nil, err
+		}
+	}
 
 	var playerID string
 	var storedName string
@@ -200,15 +217,22 @@ func googleSignIn(ctx context.Context, p *GoogleSignInRequest, expectedAudience 
 		return nil, err
 	}
 
-	expiresAt := time.Now().UTC().Add(accessTokenLifetime)
-	return &PlayerSessionResponse{
-		PlayerID:     playerID,
-		PlayerCode:   playerCode(playerID),
-		DisplayName:  storedName,
-		AccessToken:  issueAccessToken(playerID, expiresAt),
-		ExpiresAtUTC: expiresAt.Format(time.RFC3339),
-		IsNewPlayer:  isNew,
-	}, nil
+	return createPlayerSession(ctx, playerID, googleAuthUID, storedName, isNew)
+}
+
+func consumeGoogleCredential(ctx context.Context, subject, audience, nonce string, expiry time.Time) error {
+	if _, err := db.Exec(ctx, `DELETE FROM google_used_credential WHERE expires_at<=NOW()`); err != nil {
+		return err
+	}
+	result, err := db.Exec(ctx, `INSERT INTO google_used_credential(token_hash,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING`,
+		hashIdentifier(subject+"\x00"+audience+"\x00"+nonce), expiry)
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() != 1 {
+		return unauthenticated("Google sign-in already used; start a new sign-in")
+	}
+	return nil
 }
 
 func googleDisplayName(claims map[string]interface{}, fallback string) string {

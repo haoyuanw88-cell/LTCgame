@@ -27,7 +27,7 @@ func TestRecentGameStatus(t *testing.T) {
 		if err := db.QueryRow(ctx, `INSERT INTO game_session(p_id,game_cd,done_dt,dur_ms) VALUES($1,$2,(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date-$3::int,1000) RETURNING s_id`, player, sample.code, sample.days).Scan(&session); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn) VALUES($1,'VWM','TPI',$2,FALSE)`, session, sample.score); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn,evidence_source) VALUES($1,'VWM','TPI',$2,FALSE,'verified')`, session, sample.score); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,7 +49,7 @@ func TestRecentGameStatus(t *testing.T) {
 		if err := db.QueryRow(ctx, `INSERT INTO game_session(p_id,game_cd,done_dt,dur_ms) VALUES($1,'T05',(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date-$2::int,1000) RETURNING s_id`, player, days).Scan(&session); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn) VALUES($1,'VWM','TPI',$2,TRUE)`, session, score); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn,evidence_source) VALUES($1,'VWM','TPI',$2,TRUE,'verified')`, session, score); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,7 +103,7 @@ func TestRecentGameStatus(t *testing.T) {
 	if _, err := db.Exec(ctx, `WITH inserted AS (
 	 INSERT INTO game_session(p_id,game_cd,done_dt,dur_ms)
 	 SELECT $1,'T03',(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Taipei')::date-day,1000 FROM generate_series(0,29) day RETURNING s_id)
-	 INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn) SELECT s_id,'VWM','TPI',0,TRUE FROM inserted`, other); err != nil {
+	 INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn,evidence_source) SELECT s_id,'VWM','TPI',0,TRUE,'verified' FROM inserted`, other); err != nil {
 		t.Fatal(err)
 	}
 	scoped, err := withInstitutionScope(ctx, fmt.Sprint(institution))
@@ -144,7 +144,7 @@ func TestReviewRequiresLowGameScore(t *testing.T) {
 		if err := db.QueryRow(ctx, `INSERT INTO game_session(p_id,game_cd,done_dt,dur_ms) VALUES($1,'TST',CURRENT_DATE,1000) RETURNING s_id`, player).Scan(&session); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn) VALUES($1,'VWM','TPI',$2,$3)`, session, sample.score, sample.valid); err != nil {
+		if _, err := db.Exec(ctx, `INSERT INTO metric(s_id,dmn_cd,metric_cd,m_val,valid_yn,evidence_source) VALUES($1,'VWM','TPI',$2,$3,'verified')`, session, sample.score, sample.valid); err != nil {
 			t.Fatal(err)
 		}
 		if sample.score < 60 {

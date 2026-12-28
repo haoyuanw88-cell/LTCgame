@@ -41,7 +41,7 @@ func SaveReviewTask(ctx context.Context, p *ReviewTaskRequest) (*ReviewTaskResul
 	}
 	defer tx.Rollback()
 	var eligible bool
-	if err = tx.QueryRow(ctx, `SELECT COALESCE(ROUND(AVG(m_val))<60,FALSE) FROM metric WHERE s_id=$1 AND metric_cd='TPI'`, p.SessionID).Scan(&eligible); err != nil {
+	if err = tx.QueryRow(ctx, `SELECT COALESCE(ROUND(AVG(m_val))<60,FALSE) FROM metric WHERE s_id=$1 AND metric_cd='TPI' AND evidence_source='verified' AND valid_yn`, p.SessionID).Scan(&eligible); err != nil {
 		return nil, err
 	}
 	if !eligible {

@@ -34,6 +34,7 @@ type adminSession struct {
 	Email     string `json:"email"`
 	Subject   string `json:"sub"`
 	ExpiresAt int64  `json:"exp"`
+	ID        string `json:"sid,omitempty"`
 }
 
 type adminLoginPageData struct {
@@ -120,9 +121,23 @@ func AdminGoogleLogin(w http.ResponseWriter, req *http.Request) {
 		writeAdminJSONError(w, http.StatusForbidden, "此 Google 帳號沒有後台權限")
 		return
 	}
+	if err = consumeGoogleCredential(req.Context(), payload.Subject, payload.Audience, nonceCookie.Value, time.Unix(payload.Expires, 0)); err != nil {
+		writeAdminJSONError(w, http.StatusUnauthorized, "登入驗證已使用或暫時無法驗證")
+		return
+	}
 
 	expiresAt := time.Now().UTC().Add(adminSessionLifetime)
-	token, err := issueAdminSession(adminSession{Email: email, Subject: payload.Subject, ExpiresAt: expiresAt.Unix()})
+	if _, err = db.Exec(req.Context(), `DELETE FROM admin_revoked_session WHERE token_hash IN
+		(SELECT token_hash FROM admin_revoked_session WHERE expires_at<=NOW() LIMIT 100)`); err != nil {
+		writeAdminJSONError(w, http.StatusServiceUnavailable, "暫時無法建立登入，請重試")
+		return
+	}
+	sessionID, err := randomURLToken(32)
+	if err != nil {
+		writeAdminJSONError(w, http.StatusInternalServerError, "無法建立安全登入狀態")
+		return
+	}
+	token, err := issueAdminSession(adminSession{Email: email, Subject: payload.Subject, ExpiresAt: expiresAt.Unix(), ID: sessionID})
 	if err != nil {
 		writeAdminJSONError(w, http.StatusInternalServerError, "無法建立安全登入狀態")
 		return
@@ -146,7 +161,20 @@ func AdminGoogleLogin(w http.ResponseWriter, req *http.Request) {
 //
 //encore:api public raw method=POST path=/api/v1/admin/auth/logout
 func AdminLogout(w http.ResponseWriter, req *http.Request) {
+	adminLogout(w, req)
+}
+
+func adminLogout(w http.ResponseWriter, req *http.Request) {
 	setAdminSecurityHeaders(w, false)
+	if cookie, err := req.Cookie(adminSessionCookieName); err == nil {
+		if session, verifyErr := verifyAdminSession(cookie.Value, time.Now().UTC()); verifyErr == nil {
+			if _, err = db.Exec(req.Context(), `INSERT INTO admin_revoked_session(token_hash,expires_at) VALUES($1,$2) ON CONFLICT DO NOTHING`,
+				hashIdentifier(cookie.Value), time.Unix(session.ExpiresAt, 0)); err != nil {
+				writeAdminJSONError(w, http.StatusServiceUnavailable, "暫時無法登出，請重試")
+				return
+			}
+		}
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     adminSessionCookieName,
 		Value:    "",
@@ -165,13 +193,24 @@ func adminSessionFromRequest(req *http.Request) (*adminSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	return verifyAdminSession(cookie.Value, time.Now().UTC())
+	session, err := verifyAdminSession(cookie.Value, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	var revoked bool
+	if err = db.QueryRow(req.Context(), `SELECT EXISTS (SELECT 1 FROM admin_revoked_session WHERE token_hash=$1 AND expires_at>NOW())`, hashIdentifier(cookie.Value)).Scan(&revoked); err != nil {
+		return nil, err
+	}
+	if revoked {
+		return nil, fmt.Errorf("admin session revoked")
+	}
+	return session, nil
 }
 
-func requireAdminCookieHeader(cookieHeader string) (*adminSession, error) {
+func requireAdminCookieHeader(ctx context.Context, cookieHeader string) (*adminSession, error) {
 	req := &http.Request{Header: make(http.Header)}
 	req.Header.Set("Cookie", cookieHeader)
-	return adminSessionFromRequest(req)
+	return adminSessionFromRequest(req.WithContext(ctx))
 }
 
 func issueAdminSession(session adminSession) (string, error) {

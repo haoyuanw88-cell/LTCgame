@@ -13,6 +13,7 @@ type AdminPermissions struct {
 	Role               string `json:"role"`
 	InstitutionID      int64  `json:"institutionId"`
 	ManageUsers        bool   `json:"manageUsers"`
+	ManageRoles        bool   `json:"manageRoles"`
 	ManageInstitutions bool   `json:"manageInstitutions"`
 	QueryPlayers       bool   `json:"queryPlayers"`
 }
@@ -44,6 +45,7 @@ func adminPermissionsForEmail(ctx context.Context, email string) (*AdminPermissi
 		p.QueryPlayers = true
 		p.ManageUsers = true
 		p.ManageInstitutions = true
+		p.ManageRoles = p.Role == "admin"
 	case "viewer":
 	case "institution_staff":
 		p.QueryPlayers = true
@@ -56,7 +58,7 @@ func adminPermissionsForEmail(ctx context.Context, email string) (*AdminPermissi
 	return p, nil
 }
 func requireAdminPermissions(ctx context.Context, cookie string) (*AdminPermissions, error) {
-	session, err := requireAdminCookieHeader(cookie)
+	session, err := requireAdminCookieHeader(ctx, cookie)
 	if err != nil {
 		return nil, unauthenticated("admin login required")
 	}

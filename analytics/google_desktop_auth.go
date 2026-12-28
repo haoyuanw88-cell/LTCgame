@@ -29,6 +29,7 @@ var (
 )
 
 type GoogleDesktopSignInRequest struct {
+	GuestSessionToken string `json:"guestSessionToken" encore:"sensitive"`
 	AuthorizationCode string `json:"authorizationCode" encore:"sensitive"`
 	CodeVerifier      string `json:"codeVerifier" encore:"sensitive"`
 	RedirectURI       string `json:"redirectUri"`
@@ -48,6 +49,7 @@ func GoogleDesktopSignIn(ctx context.Context, p *GoogleDesktopSignInRequest) (*P
 	signIn := &GoogleSignInRequest{
 		Nonce: p.Nonce, InstallationUID: p.InstallationUID,
 		ExpectedPlayerID: p.ExpectedPlayerID, DisplayName: p.DisplayName,
+		GuestSessionToken: p.GuestSessionToken,
 	}
 	if err := validateGoogleSignInFields(signIn); err != nil {
 		return nil, err

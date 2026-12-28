@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-const accessTokenLifetime = 30 * 24 * time.Hour
-
 // GuestSignIn creates or restores one player from this installation.
 //
 //encore:api public method=POST path=/api/v2/auth/guest
@@ -42,15 +40,7 @@ func GuestSignIn(ctx context.Context, p *GuestSignInRequest) (*PlayerSessionResp
 		return nil, err
 	}
 
-	expiresAt := time.Now().UTC().Add(accessTokenLifetime)
-	return &PlayerSessionResponse{
-		PlayerID:     playerID,
-		PlayerCode:   playerCode(playerID),
-		DisplayName:  storedName,
-		AccessToken:  issueAccessToken(playerID, expiresAt),
-		ExpiresAtUTC: expiresAt.Format(time.RFC3339),
-		IsNewPlayer:  isNew,
-	}, nil
+	return createPlayerSession(ctx, strings.TrimSpace(playerID), authUID, storedName, isNew)
 }
 
 // Heartbeat marks the authenticated player online. Unity sends this once per minute.
