@@ -72,42 +72,66 @@ public sealed class IdentityService(
     public async Task<AuthenticatedPlayer?> AuthenticateAsync(string? authorizationHeader, CancellationToken cancellationToken)
     {
         var token = ExtractBearerToken(authorizationHeader);
-        if (token is null || !TryValidateAccessToken(token, out var playerId)) return null;
+        if (token is null || !TryValidateAccessToken(token, out var playerId, out _)) return null;
+        var tokenHash = HashAccessToken(token);
         var player = await db.Players.AsNoTracking().SingleOrDefaultAsync(
-            x => x.PlayerId == playerId && x.Status == "active", cancellationToken);
+            x => x.PlayerId == playerId && x.Status == "active" &&
+                 !db.RevokedAccessTokens.Any(revoked => revoked.TokenHash == tokenHash), cancellationToken);
         return player is null ? null : new AuthenticatedPlayer(player.PlayerId, player.PlayerCode, player.DisplayName);
     }
 
-    public Task<bool> RevokeAsync(string? authorizationHeader, CancellationToken cancellationToken)
+    public async Task<bool> RevokeAsync(string? authorizationHeader, CancellationToken cancellationToken)
     {
         var token = ExtractBearerToken(authorizationHeader);
-        return Task.FromResult(token is not null && TryValidateAccessToken(token, out _));
+        if (token is null || !TryValidateAccessToken(token, out _, out var expiresAt)) return false;
+
+        var tokenHash = HashAccessToken(token);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO ltc.revoked_access_token (token_hash, expires_at_utc)
+            VALUES ({tokenHash}, {expiresAt})
+            ON CONFLICT (token_hash) DO NOTHING
+            """, cancellationToken);
+
+        var now = timeProvider.GetUtcNow();
+        await db.RevokedAccessTokens.Where(x => x.ExpiresAtUtc <= now).ExecuteDeleteAsync(cancellationToken);
+        return true;
     }
 
     private string CreateAccessToken(long playerId, DateTimeOffset expiresAt)
     {
-        var payload = $"v1.{playerId}.{expiresAt.ToUnixTimeSeconds()}";
+        var nonce = Base64UrlEncode(RandomNumberGenerator.GetBytes(16));
+        var payload = FormattableString.Invariant($"v2.{playerId}.{expiresAt.ToUnixTimeSeconds()}.{nonce}");
         using var hmac = new HMACSHA256(signingKey);
         var signature = Base64UrlEncode(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
         return payload + "." + signature;
     }
 
-    private bool TryValidateAccessToken(string token, out long playerId)
+    private bool TryValidateAccessToken(string token, out long playerId, out DateTimeOffset expiresAt)
     {
         playerId = 0;
+        expiresAt = default;
         var parts = token.Split('.');
-        if (parts.Length != 4 || parts[0] != "v1" ||
+        var isLegacy = parts.Length == 4 && parts[0] == "v1";
+        var isCurrent = parts.Length == 5 && parts[0] == "v2" && parts[3].Length == 22;
+        if ((!isLegacy && !isCurrent) ||
             !long.TryParse(parts[1], out playerId) || playerId <= 0 ||
             !long.TryParse(parts[2], out var expiresUnix)) return false;
         if (expiresUnix <= timeProvider.GetUtcNow().ToUnixTimeSeconds() ||
             expiresUnix > DateTimeOffset.MaxValue.ToUnixTimeSeconds()) return false;
 
-        var payload = string.Join('.', parts[0], parts[1], parts[2]);
+        var signatureStart = token.LastIndexOf('.');
+        var payload = token[..signatureStart];
         using var hmac = new HMACSHA256(signingKey);
         var expected = Base64UrlEncode(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(parts[3]));
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(token[(signatureStart + 1)..]))) return false;
+
+        expiresAt = DateTimeOffset.FromUnixTimeSeconds(expiresUnix);
+        return true;
     }
+
+    private static string HashAccessToken(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     private async Task<string> GenerateUniquePlayerCodeAsync(CancellationToken cancellationToken)
     {

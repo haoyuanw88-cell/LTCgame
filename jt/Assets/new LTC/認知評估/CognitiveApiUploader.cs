@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
 using LTC.Identity;
@@ -15,13 +17,11 @@ namespace LTCCognitiveAssessment
     public sealed class CognitiveApiUploader : MonoBehaviour
     {
         public const string ApiBaseUrlPlayerPrefsKey = "LTC_CognitiveApiBaseUrl";
-        const string DefaultApiBaseUrl = "https://staging-hello-8shi.encr.app";
         static CognitiveApiUploader instance;
-        readonly Queue<string> pendingFiles = new Queue<string>();
         bool isProcessing;
+        bool processingRequested;
         IPlayerIdentityProvider identityProvider;
         string PendingDirectory => Path.Combine(Application.persistentDataPath, "CognitiveAssessment", "pending_uploads");
-        string ApiBaseUrl => PlayerPrefs.GetString(ApiBaseUrlPlayerPrefsKey, DefaultApiBaseUrl).TrimEnd('/');
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Initialize()
@@ -40,12 +40,13 @@ namespace LTCCognitiveAssessment
 
         public static void Enqueue(CognitiveAssessmentSession session)
         {
-            if (session == null || string.IsNullOrWhiteSpace(session.sessionId)) return;
+            if (session == null || !Guid.TryParseExact(session.sessionId, "N", out _) ||
+                string.IsNullOrEmpty(session.anonymousUserId) || string.IsNullOrEmpty(session.uploadApiBaseUrl)) return;
             var uploader = EnsureInstance();
-            Directory.CreateDirectory(uploader.PendingDirectory);
-            string path = Path.Combine(uploader.PendingDirectory, session.sessionId + ".json");
-            File.WriteAllText(path, JsonUtility.ToJson(session, true));
-            uploader.QueueFile(path);
+            string directory = uploader.OwnerDirectory(session.anonymousUserId);
+            Directory.CreateDirectory(directory);
+            WindowsProtectedFile.WriteText(Path.Combine(directory, session.sessionId + ".json"), JsonUtility.ToJson(session, true));
+            uploader.StartProcessing();
         }
 
         public static void SetApiBaseUrl(string url)
@@ -55,81 +56,100 @@ namespace LTCCognitiveAssessment
             PlayerPrefs.Save();
         }
 
-void Awake()
+        void Awake()
         {
             if (instance != null && instance != this) { Destroy(gameObject); return; }
             instance = this;
             DontDestroyOnLoad(gameObject);
             identityProvider = PlayerIdentityService.Current;
             identityProvider.IdentityChanged += StartProcessing;
-            LoadPendingFiles();
+            ProtectLegacyPendingFiles();
+            StartProcessing();
         }
 
-void OnDestroy()
+        void OnDestroy()
         {
             if (identityProvider != null)
                 identityProvider.IdentityChanged -= StartProcessing;
-            identityProvider = null;
+            if (instance == this) instance = null;
         }
 
-
-        void LoadPendingFiles()
+        string OwnerDirectory(string ownerKey)
         {
-            Directory.CreateDirectory(PendingDirectory);
+            using (var hash = SHA256.Create())
+            {
+                string folder = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(ownerKey))).Replace("-", "");
+                return Path.Combine(PendingDirectory, folder);
+            }
+        }
+
+        void ProtectLegacyPendingFiles()
+        {
+            // These files predate account and server binding. Preserve them for local recovery.
+            if (!WindowsProtectedFile.IsSupported || !Directory.Exists(PendingDirectory)) return;
             foreach (string path in Directory.GetFiles(PendingDirectory, "*.json"))
-                pendingFiles.Enqueue(path);
-            StartProcessing();
-        }
-
-        void QueueFile(string path)
-        {
-            if (!pendingFiles.Contains(path)) pendingFiles.Enqueue(path);
-            StartProcessing();
+            {
+                try { WindowsProtectedFile.ReadText(path, true); }
+                catch (Exception exception) { Debug.LogWarning("無法保護舊版待傳認知資料：" + exception.Message); }
+            }
         }
 
         void StartProcessing()
         {
-            if (!isProcessing && pendingFiles.Count > 0)
-                StartCoroutine(ProcessQueue());
+            processingRequested = true;
+            if (!isProcessing) StartCoroutine(ProcessQueue());
         }
 
         IEnumerator ProcessQueue()
         {
             isProcessing = true;
-            var identity = PlayerIdentityService.Current;
-            if (!identity.IsReady)
+            try
             {
-                isProcessing = false;
-                yield break;
+                while (processingRequested)
+                {
+                    processingRequested = false;
+                    var identity = identityProvider;
+                    if (!identity.IsReady || string.IsNullOrEmpty(identity.PlayerId) ||
+                        string.IsNullOrEmpty(identity.StableLocalPlayerKey) || string.IsNullOrEmpty(identity.AccessToken) ||
+                        string.IsNullOrEmpty(identity.SessionApiBaseUrl)) continue;
+
+                    yield return ProcessOwnerQueue(identity, new UploadContext(identity));
+                }
             }
-            while (pendingFiles.Count > 0)
+            finally { isProcessing = false; }
+        }
+
+        IEnumerator ProcessOwnerQueue(IPlayerIdentityProvider identity, UploadContext owner)
+        {
+            string directory = OwnerDirectory(owner.LocalKey);
+            if (!Directory.Exists(directory)) yield break;
+            foreach (string path in Directory.GetFiles(directory, "*.json"))
             {
-                string path = pendingFiles.Peek();
-                CognitiveAssessmentSession session = null;
-                try { session = JsonUtility.FromJson<CognitiveAssessmentSession>(File.ReadAllText(path)); }
+                if (!owner.IsCurrent(identity)) yield break;
+                CognitiveAssessmentSession session;
+                try
+                {
+                    session = JsonUtility.FromJson<CognitiveAssessmentSession>(
+                        WindowsProtectedFile.ReadText(path, !WindowsProtectedFile.IsSupported));
+                }
                 catch (Exception exception)
                 {
                     Debug.LogWarning("無法讀取待同步認知資料：" + exception.Message);
-                    pendingFiles.Dequeue();
                     continue;
                 }
-
-                if (session == null)
-                {
-                    pendingFiles.Dequeue();
-                    continue;
-                }
+                if (!owner.Owns(session)) continue;
 
                 if (!HasValidReservation(session))
                 {
                     StartAssessmentResponse reservation = null;
-                    yield return ReserveAssessmentSession(session, value => reservation = value);
-                    if (reservation == null) break;
+                    yield return ReserveAssessmentSession(owner, session, value => reservation = value);
+                    if (!owner.IsCurrent(identity) || reservation == null) yield break;
 
+                    session.uploadOwnerPlayerId = owner.PlayerId;
                     session.uploadSessionId = reservation.sessionId;
                     session.uploadSessionToken = reservation.sessionToken;
                     session.uploadSessionExpiresAtUtc = reservation.expiresAtUtc;
-                    try { File.WriteAllText(path, JsonUtility.ToJson(session, true)); }
+                    try { WindowsProtectedFile.WriteText(path, JsonUtility.ToJson(session, true)); }
                     catch (Exception exception)
                     {
                         Debug.LogWarning("無法保存雲端測驗編號，稍後會重試：" + exception.Message);
@@ -139,7 +159,7 @@ void OnDestroy()
 
                 bool uploaded = false;
                 AssessmentResponse uploadResponse = null;
-                yield return PostJson("/api/v1/assessments", BuildAssessmentJson(session), (ok, responseJson) =>
+                yield return PostJson(owner, "/api/v1/assessments", BuildAssessmentJson(session), (ok, responseJson) =>
                 {
                     uploaded = ok;
                     if (!ok || string.IsNullOrWhiteSpace(responseJson)) return;
@@ -148,61 +168,75 @@ void OnDestroy()
                 });
                 if (!uploaded) break;
 
-                if (uploadResponse != null && uploadResponse.walletBalance >= 0)
-                    CoinData.SetCoins(uploadResponse.walletBalance);
-
                 try { File.Delete(path); }
                 catch (Exception exception) { Debug.LogWarning("資料已同步，但無法刪除待傳檔案：" + exception.Message); }
-                pendingFiles.Dequeue();
+                if (!owner.IsCurrent(identity)) yield break;
+                if (uploadResponse != null && uploadResponse.walletBalance >= 0)
+                    CoinData.SetCoins(uploadResponse.walletBalance);
                 Debug.Log("認知測驗已同步至資料庫：" + session.uploadSessionId);
             }
-            isProcessing = false;
         }
 
-        IEnumerator ReserveAssessmentSession(CognitiveAssessmentSession session, Action<StartAssessmentResponse> completed)
+        IEnumerator ReserveAssessmentSession(UploadContext owner, CognitiveAssessmentSession session, Action<StartAssessmentResponse> completed)
         {
             string json = JsonUtility.ToJson(new StartAssessmentRequest { gameCode = GameCode(session.gameId) });
-            byte[] body = System.Text.Encoding.UTF8.GetBytes(json);
-            using (var request = new UnityWebRequest(ApiBaseUrl + "/api/v1/assessments/start", UnityWebRequest.kHttpVerbPOST))
+            yield return PostJson(owner, "/api/v1/assessments/start", json, (ok, responseJson) =>
             {
-                request.uploadHandler = new UploadHandlerRaw(body);
-                request.downloadHandler = new DownloadHandlerBuffer();
-                request.SetRequestHeader("Content-Type", "application/json");
-                request.SetRequestHeader("Authorization", "Bearer " + PlayerIdentityService.Current.AccessToken);
-                request.timeout = 10;
-                yield return request.SendWebRequest();
-                if (request.result != UnityWebRequest.Result.Success)
-                {
-                    Debug.LogWarning("無法取得雲端測驗編號，資料仍保留在本機：" + request.error);
-                    completed(null);
-                    yield break;
-                }
-
                 StartAssessmentResponse response = null;
-                try { response = JsonUtility.FromJson<StartAssessmentResponse>(request.downloadHandler.text); }
-                catch (Exception exception) { Debug.LogWarning("雲端測驗編號格式錯誤：" + exception.Message); }
-                if (response == null || !IsShortSessionId(response.sessionId) || string.IsNullOrWhiteSpace(response.sessionToken))
+                if (ok)
+                {
+                    try { response = JsonUtility.FromJson<StartAssessmentResponse>(responseJson); }
+                    catch (Exception exception) { Debug.LogWarning("雲端測驗編號格式錯誤：" + exception.Message); }
+                }
+                if (response != null && (!IsShortSessionId(response.sessionId) || string.IsNullOrWhiteSpace(response.sessionToken)))
                     response = null;
                 completed(response);
-            }
+            });
         }
 
-        IEnumerator PostJson(string route, string json, Action<bool, string> completed)
+        IEnumerator PostJson(UploadContext owner, string route, string json, Action<bool, string> completed)
         {
-            byte[] body = System.Text.Encoding.UTF8.GetBytes(json);
-            using (var request = new UnityWebRequest(ApiBaseUrl + route, UnityWebRequest.kHttpVerbPOST))
+            byte[] body = Encoding.UTF8.GetBytes(json);
+            using (var request = new UnityWebRequest(owner.ApiBaseUrl + route, UnityWebRequest.kHttpVerbPOST))
             {
                 request.uploadHandler = new UploadHandlerRaw(body);
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "application/json");
-                request.SetRequestHeader("Authorization", "Bearer " + PlayerIdentityService.Current.AccessToken);
+                request.SetRequestHeader("Authorization", "Bearer " + owner.Token);
                 request.timeout = 10;
+                request.redirectLimit = 0;
                 yield return request.SendWebRequest();
                 bool ok = request.result == UnityWebRequest.Result.Success;
                 if (!ok)
                     Debug.LogWarning("認知資料暫存於本機，API 尚未同步：" + request.error);
                 completed(ok, ok ? request.downloadHandler.text : string.Empty);
             }
+        }
+
+        internal readonly struct UploadContext
+        {
+            public readonly string LocalKey;
+            public readonly string PlayerId;
+            public readonly string ApiBaseUrl;
+            public readonly string Token;
+
+            public UploadContext(IPlayerIdentityProvider identity)
+            {
+                LocalKey = identity.StableLocalPlayerKey;
+                PlayerId = identity.PlayerId;
+                ApiBaseUrl = identity.SessionApiBaseUrl;
+                Token = identity.AccessToken;
+            }
+
+            public bool IsCurrent(IPlayerIdentityProvider identity) =>
+                identity.IsReady && LocalKey == identity.StableLocalPlayerKey && PlayerId == identity.PlayerId &&
+                ApiBaseUrl == identity.SessionApiBaseUrl && Token == identity.AccessToken;
+
+            public bool Owns(CognitiveAssessmentSession session) =>
+                session != null && session.anonymousUserId == LocalKey && session.uploadApiBaseUrl == ApiBaseUrl &&
+                (session.uploadOwnerPlayerId == PlayerId ||
+                 (string.IsNullOrEmpty(session.uploadOwnerPlayerId) && LocalKey.StartsWith("guest-", StringComparison.Ordinal) &&
+                  string.IsNullOrEmpty(session.uploadSessionToken)));
         }
 
         static string BuildAssessmentJson(CognitiveAssessmentSession session)

@@ -14,6 +14,7 @@ namespace LTC.Identity
         string PlayerId { get; }
         string PlayerCode { get; }
         string AccessToken { get; }
+        string SessionApiBaseUrl { get; }
         string InstallationUid { get; }
         string StableLocalPlayerKey { get; }
         event Action IdentityChanged;
@@ -35,6 +36,7 @@ namespace LTC.Identity
         Coroutine heartbeatRoutine;
         Coroutine profileSyncRoutine;
         Coroutine googleSignInRoutine;
+        Coroutine signOutRoutine;
         bool connectionWarningLogged;
 
         public static IPlayerIdentityProvider Current
@@ -55,6 +57,7 @@ namespace LTC.Identity
         public string PlayerId { get; private set; } = string.Empty;
         public string PlayerCode { get; private set; } = string.Empty;
         public string AccessToken { get; private set; } = string.Empty;
+        public string SessionApiBaseUrl { get; private set; } = string.Empty;
         public string InstallationUid { get; private set; } = string.Empty;
         public string AuthProvider { get; private set; } = "guest";
         public string StableLocalPlayerKey => IsReady && AuthProvider == "google"
@@ -62,10 +65,10 @@ namespace LTC.Identity
             : "guest-" + InstallationUid;
         public event Action IdentityChanged;
 
-        string ApiBaseUrl => PlayerPrefs.GetString(ApiBaseUrlPlayerPrefsKey, DefaultApiBaseUrl).Trim().TrimEnd('/');
+        internal static string ConfiguredApiBaseUrl => PlayerPrefs.GetString(ApiBaseUrlPlayerPrefsKey, DefaultApiBaseUrl).Trim().TrimEnd('/');
         string IdentityDirectory => Path.Combine(Application.persistentDataPath, "Identity");
         string InstallationFilePath => Path.Combine(IdentityDirectory, "installation.id");
-        string SessionFilePath => Path.Combine(IdentityDirectory, "player.session.json");
+        string SessionFilePath => Path.Combine(IdentityDirectory, "player.session.protected");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -84,6 +87,7 @@ namespace LTC.Identity
             instance = this;
             DontDestroyOnLoad(gameObject);
             InstallationUid = LoadOrCreateInstallationUid();
+            RemoveLegacySessionFiles();
             if (!TryRestoreCachedSession()) Refresh();
         }
 
@@ -94,6 +98,7 @@ namespace LTC.Identity
             heartbeatRoutine = null;
             profileSyncRoutine = null;
             googleSignInRoutine = null;
+            signOutRoutine = null;
         }
 
         void OnDestroy()
@@ -108,6 +113,7 @@ namespace LTC.Identity
 
         public void Refresh()
         {
+            if (signOutRoutine != null) return;
             if (signInRoutine != null) StopCoroutine(signInRoutine);
             if (heartbeatRoutine != null) StopCoroutine(heartbeatRoutine);
             if (googleSignInRoutine != null) StopCoroutine(googleSignInRoutine);
@@ -115,6 +121,7 @@ namespace LTC.Identity
             PlayerId = string.Empty;
             PlayerCode = string.Empty;
             AccessToken = string.Empty;
+            SessionApiBaseUrl = string.Empty;
             heartbeatRoutine = null;
             googleSignInRoutine = null;
             if (PlayerPrefs.GetInt(GoogleRequiredKey, 0) == 1 || AuthProvider == "google")
@@ -126,6 +133,79 @@ namespace LTC.Identity
                 return;
             }
             signInRoutine = StartCoroutine(SignInWithRetry());
+        }
+
+        public void SignOut(Action<bool> completed)
+        {
+            if (signOutRoutine != null || googleSignInRoutine != null)
+            {
+                completed?.Invoke(false);
+                return;
+            }
+            if (!IsReady)
+            {
+                if (signInRoutine != null) StopCoroutine(signInRoutine);
+                signInRoutine = null;
+                completed?.Invoke(DeleteCachedSession());
+                return;
+            }
+            signOutRoutine = StartCoroutine(SignOutRoutine(AccessToken, SessionApiBaseUrl, completed));
+        }
+
+        public void ContinueAsGuest()
+        {
+            if (!IsReady && !RequiresGoogleSignIn && signInRoutine == null && googleSignInRoutine == null)
+                Refresh();
+        }
+
+        IEnumerator SignOutRoutine(string token, string baseUrl, Action<bool> completed)
+        {
+            bool revoked = false;
+            yield return RevokeSession(token, baseUrl, success => revoked = success);
+            signOutRoutine = null;
+            if (!revoked)
+            {
+                completed?.Invoke(false);
+                yield break;
+            }
+            if (heartbeatRoutine != null) StopCoroutine(heartbeatRoutine);
+            if (profileSyncRoutine != null) StopCoroutine(profileSyncRoutine);
+            heartbeatRoutine = null;
+            profileSyncRoutine = null;
+            IsReady = false;
+            PlayerId = string.Empty;
+            PlayerCode = string.Empty;
+            AccessToken = string.Empty;
+            SessionApiBaseUrl = string.Empty;
+            bool removed = DeleteCachedSession();
+            IdentityChanged?.Invoke();
+            completed?.Invoke(removed);
+        }
+
+        static IEnumerator RevokeSession(string token, string baseUrl, Action<bool> completed)
+        {
+            using (var request = new UnityWebRequest(baseUrl + "/api/v2/auth/logout", UnityWebRequest.kHttpVerbPOST))
+            {
+                request.SetRequestHeader("Authorization", "Bearer " + token);
+                request.timeout = 10;
+                request.redirectLimit = 0;
+                yield return request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success && request.responseCode != 401)
+                {
+                    completed(false);
+                    yield break;
+                }
+            }
+
+            // Older deployments report successful logout without invalidating the token.
+            using (var verification = UnityWebRequest.Get(baseUrl + "/api/v2/auth/me"))
+            {
+                verification.SetRequestHeader("Authorization", "Bearer " + token);
+                verification.timeout = 10;
+                verification.redirectLimit = 0;
+                yield return verification.SendWebRequest();
+                completed(verification.responseCode == 401);
+            }
         }
 
         // This is only a recovery hint, never authentication. The server verifies
@@ -178,13 +258,13 @@ namespace LTC.Identity
                 completed?.Invoke(false, "玩家身分服務尚未啟動");
                 return;
             }
-            if (!Uri.TryCreate(service.ApiBaseUrl, UriKind.Absolute, out Uri apiUri) ||
+            if (!Uri.TryCreate(ConfiguredApiBaseUrl, UriKind.Absolute, out Uri apiUri) ||
                 (apiUri.Scheme != Uri.UriSchemeHttps && (apiUri.Scheme != Uri.UriSchemeHttp || !apiUri.IsLoopback)))
             {
                 completed?.Invoke(false, "Google 登入服務需要安全連線");
                 return;
             }
-            if (service.googleSignInRoutine != null)
+            if (service.googleSignInRoutine != null || service.signOutRoutine != null)
             {
                 completed?.Invoke(false, "Google 登入正在處理中");
                 return;
@@ -214,12 +294,14 @@ namespace LTC.Identity
                 };
                 byte[] body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(payload));
 
-                using (var request = new UnityWebRequest(ApiBaseUrl + "/api/v2/auth/guest", UnityWebRequest.kHttpVerbPOST))
+                string baseUrl = ConfiguredApiBaseUrl;
+                using (var request = new UnityWebRequest(baseUrl + "/api/v2/auth/guest", UnityWebRequest.kHttpVerbPOST))
                 {
                     request.uploadHandler = new UploadHandlerRaw(body);
                     request.downloadHandler = new DownloadHandlerBuffer();
                     request.SetRequestHeader("Content-Type", "application/json");
                     request.timeout = 10;
+                    request.redirectLimit = 0;
                     yield return request.SendWebRequest();
 
                     if (request.result == UnityWebRequest.Result.Success)
@@ -232,7 +314,7 @@ namespace LTC.Identity
                             !string.IsNullOrWhiteSpace(response.playerCode) &&
                             !string.IsNullOrWhiteSpace(response.accessToken))
                         {
-                            ApplySession(response, "guest", true);
+                            ApplySession(response, "guest", baseUrl, true);
                             break;
                         }
                         if (response != null) Debug.LogWarning("玩家身分服務回傳了不完整的登入資料。");
@@ -258,17 +340,19 @@ namespace LTC.Identity
         {
             // Switching is an explicit new Google identity. Never merge the
             // previous player's installation or enforce their recovery ID.
-            payload.installationUid = switchAccount || !string.IsNullOrEmpty(ExpectedGooglePlayer)
-                ? string.Empty : InstallationUid;
+            string baseUrl = ConfiguredApiBaseUrl;
+            bool canLinkGuest = !switchAccount && string.IsNullOrEmpty(ExpectedGooglePlayer) &&
+                AuthProvider == "guest" && (!IsReady || SessionApiBaseUrl == baseUrl) &&
+                !string.IsNullOrWhiteSpace(InstallationUid);
+            payload.installationUid = canLinkGuest ? InstallationUid : string.Empty;
+            payload.guestSessionToken = canLinkGuest && IsReady && AccessToken.Length == 43 ? AccessToken : string.Empty;
             payload.expectedPlayerId = switchAccount ? string.Empty : ExpectedGooglePlayer;
             payload.displayName = switchAccount ? string.Empty : ResolveDisplayName();
-            if (!string.IsNullOrEmpty(payload.installationUid) && IsReady && AuthProvider == "guest" && AccessToken.Length == 43)
-                payload.guestSessionToken = AccessToken;
             if (!string.IsNullOrEmpty(payload.installationUid) && string.IsNullOrEmpty(payload.guestSessionToken))
             {
                 // 先確認目前安裝的訪客工作階段，後端才會移轉原本的玩家資料。
                 var guestPayload = new GuestSignInRequest { installationUid = InstallationUid, displayName = payload.displayName };
-                using (var guestRequest = new UnityWebRequest(ApiBaseUrl + "/api/v2/auth/guest", UnityWebRequest.kHttpVerbPOST))
+                using (var guestRequest = new UnityWebRequest(baseUrl + "/api/v2/auth/guest", UnityWebRequest.kHttpVerbPOST))
                 {
                     guestRequest.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(guestPayload)));
                     guestRequest.downloadHandler = new DownloadHandlerBuffer();
@@ -294,7 +378,7 @@ namespace LTC.Identity
                 }
             }
             byte[] body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(payload));
-            using (var request = new UnityWebRequest(ApiBaseUrl + path, UnityWebRequest.kHttpVerbPOST))
+            using (var request = new UnityWebRequest(baseUrl + path, UnityWebRequest.kHttpVerbPOST))
             {
                 request.uploadHandler = new UploadHandlerRaw(body);
                 request.downloadHandler = new DownloadHandlerBuffer();
@@ -323,7 +407,18 @@ namespace LTC.Identity
                             StopCoroutine(signInRoutine);
                             signInRoutine = null;
                         }
-                        ApplySession(response, "google", true);
+                        if (IsReady && AccessToken != response.accessToken)
+                        {
+                            bool revoked = false;
+                            yield return RevokeSession(AccessToken, SessionApiBaseUrl, success => revoked = success);
+                            if (!revoked)
+                            {
+                                googleSignInRoutine = null;
+                                completed?.Invoke(false, "無法確認前一個帳號已登出，請稍後重試。");
+                                yield break;
+                            }
+                        }
+                        ApplySession(response, "google", baseUrl, true);
                         googleSignInRoutine = null;
                         completed?.Invoke(true, string.IsNullOrWhiteSpace(response.displayName)
                             ? "Google 登入成功"
@@ -349,19 +444,33 @@ namespace LTC.Identity
 
         IEnumerator HeartbeatLoop()
         {
+            string route = "/api/v1/presence/heartbeat";
             while (isActiveAndEnabled && IsReady)
             {
-                using (var request = new UnityWebRequest(ApiBaseUrl + "/api/v1/presence/heartbeat", UnityWebRequest.kHttpVerbPOST))
+                bool presence = route == "/api/v1/presence/heartbeat";
+                using (var request = new UnityWebRequest(SessionApiBaseUrl + route,
+                    presence ? UnityWebRequest.kHttpVerbPOST : UnityWebRequest.kHttpVerbGET))
                 {
                     string requestToken = AccessToken;
-                    request.uploadHandler = new UploadHandlerRaw(Array.Empty<byte>());
+                    if (presence) request.uploadHandler = new UploadHandlerRaw(Array.Empty<byte>());
                     request.downloadHandler = new DownloadHandlerBuffer();
                     request.SetRequestHeader("Authorization", "Bearer " + requestToken);
                     request.timeout = 10;
+                    request.redirectLimit = 0;
                     yield return request.SendWebRequest();
                     // A response from the previous account must not expire the
                     // newly selected account's session.
                     if (requestToken != AccessToken) yield break;
+                    if (signOutRoutine != null)
+                    {
+                        yield return new WaitForSecondsRealtime(HeartbeatIntervalSeconds);
+                        continue;
+                    }
+                    if (presence && request.responseCode == 404)
+                    {
+                        route = "/api/v2/auth/me";
+                        continue;
+                    }
                     if (request.responseCode == 401)
                     {
                         string expiredProvider = AuthProvider;
@@ -370,6 +479,7 @@ namespace LTC.Identity
                         PlayerId = string.Empty;
                         PlayerCode = string.Empty;
                         AccessToken = string.Empty;
+                        SessionApiBaseUrl = string.Empty;
                         DeleteCachedSession();
                         heartbeatRoutine = null;
                         IdentityChanged?.Invoke();
@@ -406,7 +516,7 @@ namespace LTC.Identity
             }
 
             byte[] body = Encoding.UTF8.GetBytes(JsonUtility.ToJson(payload));
-            using (var request = new UnityWebRequest(ApiBaseUrl + "/api/v1/profile", UnityWebRequest.kHttpVerbPUT))
+            using (var request = new UnityWebRequest(SessionApiBaseUrl + "/api/v1/profile", UnityWebRequest.kHttpVerbPUT))
             {
                 request.uploadHandler = new UploadHandlerRaw(body);
                 request.downloadHandler = new DownloadHandlerBuffer();
@@ -439,7 +549,7 @@ namespace LTC.Identity
             }
         }
 
-        void ApplySession(PlayerSessionResponse response, string provider, bool persist)
+        void ApplySession(PlayerSessionResponse response, string provider, string baseUrl, bool persist)
         {
             string previousGooglePlayerId = string.Equals(AuthProvider, "google", StringComparison.OrdinalIgnoreCase)
                 ? (IsValidPlayerId(PlayerId) ? PlayerId : ExpectedGooglePlayer)
@@ -451,12 +561,13 @@ namespace LTC.Identity
             PlayerId = response.playerId;
             PlayerCode = response.playerCode;
             AccessToken = response.accessToken;
+            SessionApiBaseUrl = baseUrl;
             AuthProvider = provider;
             IsReady = true;
             connectionWarningLogged = false;
             if (!string.IsNullOrWhiteSpace(response.displayName))
                 PlayerPrefs.SetString("SavedPlayerName", response.displayName.Trim());
-            if (persist) SaveCachedSession(response, provider);
+            if (persist) SaveCachedSession(response, provider, baseUrl);
             if (heartbeatRoutine != null) StopCoroutine(heartbeatRoutine);
             heartbeatRoutine = StartCoroutine(HeartbeatLoop());
             // A restored account must not be overwritten with another session's
@@ -490,9 +601,8 @@ namespace LTC.Identity
         {
             try
             {
-                PlayerCredentialStorage.ClearLegacyBackup(SessionFilePath);
-                if (!File.Exists(SessionFilePath)) return false;
-                var cached = JsonUtility.FromJson<CachedSession>(PlayerCredentialStorage.Read(SessionFilePath));
+                if (!WindowsProtectedFile.IsSupported || !File.Exists(SessionFilePath)) return false;
+                var cached = JsonUtility.FromJson<CachedSession>(WindowsProtectedFile.ReadText(SessionFilePath, false));
                 if (cached != null && cached.authProvider == "google" && string.IsNullOrEmpty(ExpectedGooglePlayer)) RememberGoogleIdentity(cached.playerId);
                 if (PlayerPrefs.GetInt(GoogleRequiredKey, 0) == 1 &&
                     (cached == null || cached.authProvider != "google" ||
@@ -504,6 +614,7 @@ namespace LTC.Identity
                 if (cached == null || !IsValidPlayerId(cached.playerId) ||
                     string.IsNullOrWhiteSpace(cached.playerCode) ||
                     string.IsNullOrWhiteSpace(cached.accessToken) ||
+                    !string.Equals(cached.apiBaseUrl, ConfiguredApiBaseUrl, StringComparison.Ordinal) ||
                     !DateTime.TryParse(cached.expiresAtUtc, null,
                         System.Globalization.DateTimeStyles.AdjustToUniversal, out DateTime expiresAt) ||
                     expiresAt <= DateTime.UtcNow.AddMinutes(1))
@@ -520,7 +631,7 @@ namespace LTC.Identity
                     accessToken = cached.accessToken,
                     expiresAtUtc = cached.expiresAtUtc,
                     isNewPlayer = false
-                }, cached.authProvider == "google" ? "google" : "guest", false);
+                }, cached.authProvider == "google" ? "google" : "guest", cached.apiBaseUrl, false);
                 return true;
             }
             catch (Exception exception)
@@ -531,8 +642,9 @@ namespace LTC.Identity
             }
         }
 
-        void SaveCachedSession(PlayerSessionResponse response, string provider)
+        void SaveCachedSession(PlayerSessionResponse response, string provider, string baseUrl)
         {
+            if (!WindowsProtectedFile.IsSupported) return;
             try
             {
                 Directory.CreateDirectory(IdentityDirectory);
@@ -543,10 +655,10 @@ namespace LTC.Identity
                     displayName = response.displayName,
                     accessToken = response.accessToken,
                     expiresAtUtc = response.expiresAtUtc,
-                    authProvider = provider
+                    authProvider = provider,
+                    apiBaseUrl = baseUrl
                 };
-                PlayerCredentialStorage.Write(SessionFilePath, JsonUtility.ToJson(cached));
-                File.Delete(SessionFilePath + ".previous");
+                WindowsProtectedFile.WriteText(SessionFilePath, JsonUtility.ToJson(cached));
             }
             catch (Exception exception)
             {
@@ -554,15 +666,29 @@ namespace LTC.Identity
             }
         }
 
-        void DeleteCachedSession()
+        bool DeleteCachedSession()
         {
-            try
+            bool removed = RemoveLocalFile(SessionFilePath);
+            removed = RemoveLocalFile(SessionFilePath + ".tmp") && removed;
+            return RemoveLegacySessionFiles() && removed;
+        }
+
+        bool RemoveLegacySessionFiles()
+        {
+            string legacyPath = Path.Combine(IdentityDirectory, "player.session.json");
+            bool removed = RemoveLocalFile(legacyPath);
+            removed = RemoveLocalFile(legacyPath + ".previous") && removed;
+            return RemoveLocalFile(legacyPath + ".tmp") && removed;
+        }
+
+        static bool RemoveLocalFile(string path)
+        {
+            try { if (File.Exists(path)) File.Delete(path); return true; }
+            catch (Exception exception)
             {
-                File.Delete(SessionFilePath);
-                File.Delete(SessionFilePath + ".previous");
-                File.Delete(SessionFilePath + ".tmp");
+                Debug.LogWarning("無法清除本機登入狀態：" + exception.Message);
+                return false;
             }
-            catch (Exception exception) { Debug.LogWarning("無法清除過期登入狀態：" + exception.Message); }
         }
 
         static void RememberGoogleIdentity(string playerId)
@@ -595,7 +721,7 @@ namespace LTC.Identity
             {
                 try
                 {
-                    string existing = PlayerCredentialStorage.Read(InstallationFilePath).Trim();
+                    string existing = WindowsProtectedFile.ReadText(InstallationFilePath, true).Trim();
                     if (IsValidInstallationUid(existing)) return existing;
                 }
                 catch (Exception exception)
@@ -606,7 +732,7 @@ namespace LTC.Identity
             }
 
             string created = CreateRandomInstallationUid();
-            PlayerCredentialStorage.Write(InstallationFilePath, created);
+            WindowsProtectedFile.WriteText(InstallationFilePath, created);
             return created;
         }
 
@@ -685,6 +811,7 @@ namespace LTC.Identity
             public string accessToken;
             public string expiresAtUtc;
             public string authProvider;
+            public string apiBaseUrl;
         }
     }
 }

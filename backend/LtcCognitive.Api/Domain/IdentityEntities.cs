@@ -17,6 +17,12 @@ public sealed class Player
     public List<PlayerInventory> Inventory { get; set; } = [];
 }
 
+public sealed class RevokedAccessToken
+{
+    public required string TokenHash { get; set; }
+    public DateTimeOffset ExpiresAtUtc { get; set; }
+}
+
 public sealed class CoinTransaction
 {
     public long TransactionId { get; set; }

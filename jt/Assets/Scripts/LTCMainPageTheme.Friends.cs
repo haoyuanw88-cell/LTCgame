@@ -8,7 +8,7 @@ public sealed partial class LTCMainPageTheme {
         if(prefab){var instance=Instantiate(prefab,parent,false);instance.name=key;if(!instance.GetComponent<Image>())instance.AddComponent<Image>();}
         return Panel(parent,key,color,x,y,xx,yy);
     }
-    [System.Serializable] class FriendRow { public string ID,Name,Status,Avatar; }
+    [System.Serializable] class FriendRow { public string ID,Name,Status,Avatar; public bool Sharing,SharedWithMe; }
     [System.Serializable] class FriendList { public FriendRow[] Players; }
     [System.Serializable] class FriendNumbers { public int Completed,ActiveDays;public FriendDay[] Week; }
     [System.Serializable] class FriendDay{public string Date;public int Count;}
@@ -56,27 +56,46 @@ public sealed partial class LTCMainPageTheme {
                     Portrait(Panel(frame,"好友頭像",Color.white,.09f,.05f,.91f,.95f),string.IsNullOrEmpty(f.Avatar)?"cat":f.Avatar);
                     var name=Label(card,"Name",f.Name,34,.28f,.61f,.58f,.77f);name.richText=false;name.fontStyle=FontStyles.Bold;name.overflowMode=TextOverflowModes.Ellipsis;
                     Label(card,"Code","玩家 ID："+f.ID,27,.28f,.50f,.94f,.60f);
-                    var summary=Label(card,"Stats",f.Status=="friend"?"正在讀取好友統計…":"成為好友後即可查看遊玩統計",28,.06f,.38f,.94f,.50f);
-                    if(f.Status=="friend")StartCoroutine(FriendHttp(f.ID+"/statistics",null,(s,ok)=>{if(!summary)return;if(!ok){summary.text=s;return;}var n=JsonUtility.FromJson<FriendNumbers>(s);summary.text="近 30 天：完成 "+n.Completed+" 場遊戲　｜　遊玩 "+n.ActiveDays+" 天";DrawWeek(card,n.Week);}));
-                    if(f.Status=="friend"){
+                    var summary=Label(card,"Stats",f.Status=="blocked"?"你已封鎖這位玩家":f.SharedWithMe?"正在讀取好友統計…":"對方分享後即可查看遊玩統計",28,.06f,.38f,.94f,.50f);
+                    if(f.SharedWithMe){
+                        StartCoroutine(FriendHttp(f.ID+"/statistics",null,(s,ok)=>{if(!summary)return;if(!ok){summary.text=s;return;}var n=JsonUtility.FromJson<FriendNumbers>(s);summary.text="近 30 天：完成 "+n.Completed+" 場遊戲　｜　遊玩 "+n.ActiveDays+" 天";DrawWeek(card,n.Week);}));
                         FriendButton(card,"單款遊戲表現",.60f,.59f,.95f,.74f,()=>OpenTrend(card,f.ID));
-                        FriendButton(card,"更多",.54f,.79f,.71f,.95f,()=>{
-                            if(card.Find("Options"))return;var menu=Panel(card,"Options",cream,.18f,.24f,.84f,.76f);menu.GetComponent<Image>().raycastTarget=true;
-                            FriendButton(menu,"移除好友",.08f,.53f,.92f,.85f,()=>{if(menu.Find("Confirm"))return;var c=Panel(menu,"Confirm",cream,0,0,1,1);c.GetComponent<Image>().raycastTarget=true;
-                                Label(c,"Prompt","確定移除 "+f.Name+"（"+f.ID+"）？",25,.04f,.50f,.97f,.92f).richText=false;
-                                FriendButton(c,"取消",.05f,.09f,.47f,.41f,()=>Destroy(c.gameObject));FriendButton(c,"確定移除",.52f,.09f,.96f,.41f,()=>{Destroy(card.gameObject);Act("remove");});});
-                            FriendButton(menu,"返回",.08f,.10f,.92f,.43f,()=>Destroy(menu.gameObject));});}
+                    }
+                    FriendButton(card,"更多",.54f,.79f,.71f,.95f,()=>{
+                        if(card.Find("Options"))return;
+                        var menu=Panel(card,"Options",cream,.15f,.16f,.85f,.83f);menu.GetComponent<Image>().raycastTarget=true;
+                        void Confirm(string prompt,string action){
+                            if(menu.Find("Confirm"))return;
+                            var confirmation=Panel(menu,"Confirm",cream,0,0,1,1);confirmation.GetComponent<Image>().raycastTarget=true;
+                            Label(confirmation,"Prompt",prompt,26,.06f,.44f,.94f,.91f).richText=false;
+                            FriendButton(confirmation,"取消",.07f,.09f,.46f,.36f,()=>Destroy(confirmation.gameObject));
+                            FriendButton(confirmation,"確定",.54f,.09f,.93f,.36f,()=>{Destroy(card.gameObject);Act(action);});
+                        }
+                        if(f.Status=="friend"){
+                            FriendButton(menu,f.Sharing?"停止分享我的統計":"分享我的統計",.08f,.72f,.92f,.92f,()=>{
+                                if(f.Sharing){Destroy(card.gameObject);Act("unshare");}
+                                else Confirm("允許這位好友查看你的遊玩場次與遊戲分數趨勢？","share");
+                            });
+                            FriendButton(menu,"移除好友",.08f,.50f,.92f,.69f,()=>Confirm("確定移除 "+f.Name+"？","remove"));
+                        }
+                        FriendButton(menu,f.Status=="blocked"?"解除封鎖":"封鎖玩家",.08f,.28f,.92f,.47f,()=>{
+                            if(f.Status=="blocked"){Destroy(card.gameObject);Act("unblock");}
+                            else Confirm("封鎖後會移除好友關係，並停止雙方的遊玩統計分享。","block");
+                        });
+                        FriendButton(menu,"返回",.08f,.06f,.92f,.25f,()=>Destroy(menu.gameObject));
+                    });
                     FriendButton(card,"返回",.73f,.78f,.94f,.95f,()=>Destroy(card.gameObject));}
                 var label=Label(row,"Player",f.Name,26,.02f,0,.43f,1);label.richText=false;label.raycastTarget=true;var open=label.gameObject.AddComponent<Button>();open.targetGraphic=label;open.onClick.AddListener(Card);
                 void Act(string action){Request("action",JsonUtility.ToJson(new FriendCommand{ID=f.ID,Action=action}),_=>Load());}
                 SocialPiece(row,"FriendView",f.Status=="friend"?.66f:.46f,.20f,f.Status=="friend"?.96f:.65f,.80f,Card);
                 if(f.Status=="received")FriendButton(row,"接受",.64f,.06f,.78f,.94f,()=>Act("accept"));
                 Place(label.transform,.20f,.49f,.45f,.92f);label.fontSize=38;Label(row,"ID",f.ID,27,.20f,.12f,.45f,.49f);label.fontStyle=FontStyles.Bold;label.overflowMode=TextOverflowModes.Ellipsis;
-                if(f.Status!="friend")FriendButton(row,f.Status=="none"?"加好友":f.Status=="sent"?"撤回":"拒絕",.79f,.06f,.99f,.94f,()=>Act(f.Status=="none"?"invite":"remove"));
+                if(f.Status=="blocked")Label(row,"Blocked","已封鎖",26,.78f,.16f,.99f,.84f);
+                else if(f.Status!="friend")FriendButton(row,f.Status=="none"?"加好友":f.Status=="sent"?"撤回":"拒絕",.79f,.06f,.99f,.94f,()=>Act(f.Status=="none"?"invite":"remove"));
             }
         }
         void Request(string suffix,string json,System.Action<string> done){int serial=++version;status.text="讀取中…";StartCoroutine(FriendHttp(suffix,json,(s,ok)=>{if(!box||serial!=version)return;if(ok)done(s);else status.text=s;}));}
-        void Load(){string q=mode==2?input.text.Trim():"";Request("?name="+UnityEngine.Networking.UnityWebRequest.EscapeURL(q),null,s=>{entries=(JsonUtility.FromJson<FriendList>(s).Players??new FriendRow[0]).Where(f=>mode==0?f.Status=="friend":mode==1?(f.Status=="received"||f.Status=="sent"):true).ToArray();page=0;Draw();status.text=entries.Length==0?(mode==0?"目前還沒有好友":mode==1?"目前沒有邀請":"找不到這位玩家"):"共 "+entries.Length+" 位玩家";});}
+        void Load(){string q=mode==2?input.text.Trim():"";Request("?name="+UnityEngine.Networking.UnityWebRequest.EscapeURL(q),null,s=>{entries=(JsonUtility.FromJson<FriendList>(s).Players??new FriendRow[0]).Where(f=>mode==0?(f.Status=="friend"||f.Status=="blocked"):mode==1?(f.Status=="received"||f.Status=="sent"):true).ToArray();page=0;Draw();status.text=entries.Length==0?(mode==0?"目前還沒有好友":mode==1?"目前沒有邀請":"找不到這位玩家"):"共 "+entries.Length+" 位玩家";});}
         FriendButton(box,"搜尋",.66f,.53f,.78f,.645f,()=>{if(string.IsNullOrWhiteSpace(input.text)){status.text="請輸入姓名或玩家 ID";return;}mode=2;Load();});
         FriendButton(box,"邀請",.80f,.53f,.95f,.645f,()=>{mode=1;input.text="";Load();});
         FriendButton(box,"上一頁",.60f,.02f,.76f,.13f,()=>{if(page>0){page--;Draw();}});
@@ -121,12 +140,14 @@ public sealed partial class LTCMainPageTheme {
     }
     System.Collections.IEnumerator FriendHttp(string suffix,string json,System.Action<string,bool> cb){
         var identity=LTC.Identity.PlayerIdentityService.Current;if(!identity.IsReady){cb("請先登入",false);yield break;}var token=identity.AccessToken;
-        var url=PlayerPrefs.GetString(LTC.Identity.PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").TrimEnd('/')+(suffix=="avatar"?"/api/v1/player":"/api/v1/friends")+(suffix.StartsWith("?")?"":"/")+suffix;
+        var baseUrl=identity.SessionApiBaseUrl;
+        var url=baseUrl+(suffix=="avatar"?"/api/v1/player":"/api/v1/friends")+(suffix.StartsWith("?")?"":"/")+suffix;
         using(var r=new UnityEngine.Networking.UnityWebRequest(url,json==null?"GET":"POST")){
             r.downloadHandler=new UnityEngine.Networking.DownloadHandlerBuffer();if(json!=null){r.uploadHandler=new UnityEngine.Networking.UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(json));r.SetRequestHeader("Content-Type","application/json");}
-            r.SetRequestHeader("Authorization","Bearer "+token);r.timeout=15;yield return r.SendWebRequest();
-            bool ok=r.result==UnityEngine.Networking.UnityWebRequest.Result.Success && LTC.Identity.PlayerIdentityService.Current.AccessToken==token;
-            cb(ok?r.downloadHandler.text:"操作未完成，請重新查詢或確認登入狀態",ok);
+            r.SetRequestHeader("Authorization","Bearer "+token);r.timeout=15;r.redirectLimit=0;yield return r.SendWebRequest();
+            if(!identity.IsReady||identity.AccessToken!=token||identity.SessionApiBaseUrl!=baseUrl){cb("已切換帳號，請重新查詢",false);yield break;}
+            bool ok=r.result==UnityEngine.Networking.UnityWebRequest.Result.Success;
+            cb(ok?r.downloadHandler.text:r.responseCode==403?"對方尚未分享遊玩統計":"操作未完成，請重新查詢或確認登入狀態",ok);
         }
     }
 }

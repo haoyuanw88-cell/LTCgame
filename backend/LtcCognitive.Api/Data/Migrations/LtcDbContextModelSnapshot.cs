@@ -506,6 +506,26 @@ namespace LtcCognitive.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("LtcCognitive.Api.Domain.RevokedAccessToken", b =>
+                {
+                    b.Property<string>("TokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.HasKey("TokenHash")
+                        .HasName("pk_revoked_access_token");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("ix_revoked_access_token_expiration");
+
+                    b.ToTable("revoked_access_token", "ltc");
+                });
+
             modelBuilder.Entity("LtcCognitive.Api.Domain.TrialEvent", b =>
                 {
                     b.Property<Guid>("SessionId")

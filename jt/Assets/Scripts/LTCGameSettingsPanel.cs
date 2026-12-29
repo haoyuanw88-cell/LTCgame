@@ -172,8 +172,22 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void ReturnToTitle()
     {
         if (LTC.Mobile.LTCSceneLoader.IsBusy) return;
-        leavePausedGame?.Invoke();
-        SceneManagerScript.LoadTitle();
+        var identity = LTC.Identity.PlayerIdentityService.Current as LTC.Identity.PlayerIdentityService;
+        if (identity == null) return;
+        titleButton.interactable = false;
+        LTCLocalizedText.Set(savedLabel, "正在登出…");
+        identity.SignOut(success =>
+        {
+            if (!this) return;
+            titleButton.interactable = true;
+            if (!success)
+            {
+                LTCLocalizedText.Set(savedLabel, "無法確認登出已完成，請稍後重試。");
+                return;
+            }
+            leavePausedGame?.Invoke();
+            SceneManagerScript.LoadTitle();
+        });
     }
 
     private void SetTutorialsEnabled(bool enabled)
@@ -391,6 +405,7 @@ public sealed class LTCGameSettingsPanel : MonoBehaviour
     private void EnsureFooterButtons()
     {
         titleButton = EnsureFooterButton(ReturnToTitleLabel, new Color(.80f, .89f, .91f), .51f, .74f);
+        LTCLocalizedText.Set(titleButton.GetComponentInChildren<TMP_Text>(true), "登出並返回標題");
         quitButton = EnsureFooterButton("退出遊戲", new Color(.96f, .81f, .66f), .76f, .95f);
     }
 

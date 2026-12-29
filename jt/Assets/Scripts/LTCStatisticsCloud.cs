@@ -6,10 +6,108 @@ using LTCCognitiveAssessment;
 using LTC.Identity;
 using UnityEngine;
 using UnityEngine.Networking;
+using Newtonsoft.Json.Linq;
 
 // Read-only, player-authorized endpoint. No admin credentials or arbitrary player IDs.
 public static class LTCStatisticsCloud
 {
+    static readonly CognitiveDomain[] RadarDomains={
+        CognitiveDomain.AttentionInhibitoryControl,CognitiveDomain.ProcessingSpeedVisualSearch,
+        CognitiveDomain.ExecutiveFunctionNumericalReasoning,CognitiveDomain.WorkingMemory,
+        CognitiveDomain.VisuospatialAbility,CognitiveDomain.WorkingMemory,
+        CognitiveDomain.Language,CognitiveDomain.ProcessingSpeedVisualSearch
+    };
+
+    internal sealed class RadarHistory
+    {
+        readonly List<(int game,DateTimeOffset date,float score)> rows=new();
+        readonly HashSet<string> seen=new();
+        public bool ReadPage(int game,string json)
+        {
+            var page=JObject.Parse(json);
+            if(!(page.GetValue("Rows",StringComparison.OrdinalIgnoreCase) is JArray items))
+                throw new FormatException();
+            foreach(JObject row in items)
+            {
+                JToken Field(string name)=>row.GetValue(name,StringComparison.OrdinalIgnoreCase);
+                if(Field("Valid")?.Type!=JTokenType.Boolean) throw new FormatException();
+                if(!(bool)Field("Valid")) continue;
+                var number=Field("Score");
+                if(number==null || (number.Type!=JTokenType.Float && number.Type!=JTokenType.Integer)) continue;
+                float score=(float)number;
+                if(!(score>=0 && score<=100)) continue;
+                if(!DateTimeOffset.TryParse((string)(Field("EndedAtUtc")??Field("Date")),System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal,out var date)) throw new FormatException();
+                string id=(string)Field("SessionId");
+                if(!string.IsNullOrWhiteSpace(id) && !seen.Add(id)) continue;
+                rows.Add((game,date,score));
+            }
+            return (bool?)page.GetValue("More",StringComparison.OrdinalIgnoreCase)==true &&
+                rows.Count(r=>r.game==game)<5;
+        }
+
+        public CognitiveProfile Profile()
+        {
+            var profile=new CognitiveProfile();
+            foreach(var group in rows.GroupBy(r=>RadarDomains[r.game]))
+            {
+                var recent=group.OrderByDescending(r=>r.date).Take(5).ToList();
+                profile.domains.Add(new CognitiveDomainScore{domain=group.Key,
+                    score=Mathf.Round(recent.Average(r=>r.score)*10f)/10f,contributingSessions=recent.Count});
+            }
+            return profile;
+        }
+    }
+
+    public static IEnumerator FetchRadar(string[] games,Func<bool> visible,Action<CognitiveProfile,string> done)
+    {
+        var account=PlayerIdentityService.Current;
+        string owner=account.PlayerId,token=account.AccessToken,url=account.SessionApiBaseUrl;
+        if(!account.IsReady || string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(token) ||
+            string.IsNullOrEmpty(url) || url!=PlayerIdentityService.ConfiguredApiBaseUrl)
+        { done(null,"請先登入再同步"); yield break; }
+        bool Current()=>account.IsReady && account.PlayerId==owner && account.AccessToken==token &&
+            account.SessionApiBaseUrl==url && PlayerIdentityService.ConfiguredApiBaseUrl==url;
+        var history=new RadarHistory();
+        var pending=Enumerable.Range(0,games.Length).ToList();
+        // Fetch the same newest-first pages used by the single-game history screen.
+        // Never combine a partial cloud response with local copies of those sessions.
+        float deadline=Time.realtimeSinceStartup+25f;
+        for(int page=0;pending.Count>0;page++)
+        {
+            if(page>=12){done(null,"雲端紀錄不完整");yield break;}
+            var requests=new Dictionary<int,UnityWebRequest>();
+            try
+            {
+                foreach(int i in pending)
+                {
+                    var request=UnityWebRequest.Get(url+"/api/v1/player/game-history?game="+games[i]+"&page="+page);
+                    requests.Add(i,request);
+                    request.timeout=15;
+                    request.redirectLimit=0;
+                    request.SetRequestHeader("Authorization","Bearer "+token);
+                    request.SendWebRequest();
+                }
+                pending.Clear();
+                foreach(var pair in requests)
+                {
+                    var request=pair.Value;
+                    while(!request.isDone && visible() && Current() && Time.realtimeSinceStartup<deadline) yield return null;
+                    if(!visible()) yield break;
+                    if(!Current()){done(null,"登入狀態已變更");yield break;}
+                    if(request.result!=UnityWebRequest.Result.Success)
+                    {
+                        done(null,request.responseCode==401?"請重新登入":request.responseCode==404?"雲端歷程尚未開放":"無法連線，請重試");
+                        yield break;
+                    }
+                    try { if(history.ReadPage(pair.Key,request.downloadHandler.text)) pending.Add(pair.Key); }
+                    catch(Exception){done(null,"雲端資料格式不符");yield break;}
+                }
+            }
+            finally { foreach(var request in requests.Values) request.Dispose(); }
+        }
+        done(history.Profile(),null);
+    }
     [Serializable] public class GameCount { public string gameCode; public int completed; }
     [Serializable] public class Point { public string date; public float score; }
     [Serializable] public class Cohort {

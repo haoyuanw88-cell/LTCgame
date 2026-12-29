@@ -6,6 +6,7 @@ namespace LtcCognitive.Api.Data;
 public sealed class LtcDbContext(DbContextOptions<LtcDbContext> options) : DbContext(options)
 {
     public DbSet<Player> Players => Set<Player>();
+    public DbSet<RevokedAccessToken> RevokedAccessTokens => Set<RevokedAccessToken>();
     public DbSet<CognitiveDomain> CognitiveDomains => Set<CognitiveDomain>();
     public DbSet<GameDefinition> Games => Set<GameDefinition>();
     public DbSet<AssessmentSession> AssessmentSessions => Set<AssessmentSession>();
@@ -18,6 +19,14 @@ public sealed class LtcDbContext(DbContextOptions<LtcDbContext> options) : DbCon
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigurePlayer(modelBuilder);
+        modelBuilder.Entity<RevokedAccessToken>(entity =>
+        {
+            entity.ToTable("revoked_access_token", "ltc");
+            entity.HasKey(x => x.TokenHash).HasName("pk_revoked_access_token");
+            entity.Property(x => x.TokenHash).HasColumnName("token_hash").HasMaxLength(64);
+            entity.Property(x => x.ExpiresAtUtc).HasColumnName("expires_at_utc");
+            entity.HasIndex(x => x.ExpiresAtUtc).HasDatabaseName("ix_revoked_access_token_expiration");
+        });
         ConfigureAssessment(modelBuilder);
         ConfigureEconomy(modelBuilder);
         SeedReferenceData(modelBuilder);

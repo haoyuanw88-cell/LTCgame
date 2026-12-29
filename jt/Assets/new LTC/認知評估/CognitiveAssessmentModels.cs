@@ -106,6 +106,8 @@ namespace LTCCognitiveAssessment
         public string uploadSessionToken;
         public string uploadSessionExpiresAtUtc;
         public string anonymousUserId;
+        public string uploadOwnerPlayerId;
+        public string uploadApiBaseUrl;
         public string gameId;
         public string taskVersion;
         public string protocolId;

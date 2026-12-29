@@ -1,0 +1,61 @@
+diff --git a/backend/LtcCognitive.Api/Endpoints/AssessmentEndpoints.cs b/backend/LtcCognitive.Api/Endpoints/AssessmentEndpoints.cs
+--- a/backend/LtcCognitive.Api/Endpoints/AssessmentEndpoints.cs
++++ b/backend/LtcCognitive.Api/Endpoints/AssessmentEndpoints.cs
+@@ -13,5 +13,6 @@
+         var group = app.MapGroup("/api/v1/assessments").WithTags("Assessments");
+         group.MapPost("/", UploadAsync);
+         group.MapGet("/mine/history", HistoryAsync);
++        app.MapGet("/api/v1/player/game-history", GameHistoryAsync);
+         group.MapGet("/mine/trends", TrendsAsync);
+         return app;
+@@ -106,6 +107,50 @@
+             ? Results.Ok(new { sessionId, status = "already_received" })
+             : Results.Conflict(new { error = "無法使用此場次識別碼。" });
+ 
++    private static async Task<IResult> GameHistoryAsync(string game, int? page, HttpRequest request,
++        IIdentityService identity, LtcDbContext db, CancellationToken ct)
++    {
++        var player = await identity.AuthenticateAsync(request.Headers.Authorization, ct);
++        if (player is null) return Results.Unauthorized();
++        const int size = 4;
++        int index = page ?? 0;
++        if (index < 0 || index > int.MaxValue / size) return Results.BadRequest();
++        string[] codes = game switch
++        {
++            "stroop_color_match" => [game, "STP"],
++            "number_order" => [game, "ORD"],
++            "number_sum" => [game, "SUM"],
++            "card_memory_battle" => [game, "card_memory", "CRD"],
++            "pipe_connection" => [game, "pipe_rotation", "PIP"],
++            "supermarket_shopping" => [game, "SUP"],
++            "true_false_life_quiz" => [game, "QIZ"],
++            "gopher_reaction" => [game, "GOP"],
++            _ => []
++        };
++        if (codes.Length == 0) return Results.BadRequest();
++        var records = await db.AssessmentSessions.AsNoTracking()
++            .Where(s => s.PlayerId == player.PlayerId && codes.Contains(s.Game.Code) &&
++                s.CompletionStatus == "completed" && s.TaskVersion == "4.0.0")
++            .Select(s => new {
++                s.Id, s.StartedAtUtc, s.EndedAtUtc,
++                Score = s.Metrics.Where(m => (m.MetricCode == "TPI" || m.MetricCode == "task_performance_index") &&
++                    m.QualityFlag == "valid" && m.CalculationVersion == "4.0.0" && m.Value >= 0 && m.Value <= 100)
++                    .OrderBy(m => m.MetricId).Select(m => (double?)m.Value).FirstOrDefault(),
++                Review = s.Metrics.Any(m => m.QualityFlag == "review")
++            })
++            .Where(s => !s.Review && s.Score != null)
++            .OrderByDescending(s => s.EndedAtUtc).ThenByDescending(s => s.Id)
++            .Skip(index * size).Take(size + 1).ToListAsync(ct);
++        return Results.Ok(new {
++            rows = records.Take(size).Select(s => new {
++                sessionId = s.Id, date = s.EndedAtUtc.UtcDateTime.ToString("yyyy-MM-dd"),
++                endedAtUtc = s.EndedAtUtc, duration = (int)Math.Clamp((s.EndedAtUtc - s.StartedAtUtc).TotalMilliseconds, 0, int.MaxValue),
++                score = s.Score, valid = true
++            }),
++            more = records.Count > size
++        });
++    }
++
+     private static async Task<IResult> HistoryAsync(int? limit, HttpRequest request, IIdentityService identity,
+         LtcDbContext db, CancellationToken ct)
+     {
