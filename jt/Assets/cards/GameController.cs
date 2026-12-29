@@ -1353,7 +1353,8 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
             assessmentSessionId,
             CognitiveDomain.WorkingMemory,
             0f,
-            (exactCardCount > 0 ? exactCardCount : rows * columns));
+            (exactCardCount > 0 ? exactCardCount : rows * columns),win?(int?)mismatchCount:null,levelSelection?levelSelection.SelectedIndex+1:0);
+        MeadowUI.Result(4,win?"配對勝利！":"本局結束",null,levelSelection?levelSelection.SelectedIndex+1:0,$"成功　{matchedPairCount} 對|成功配對的組數。",$"失誤　{mismatchCount} 次|兩張牌沒有配成一對的次數。同關卡勝局才比較。","平均翻卡　"+(playerFlipCount>0?GetAverageFlipTime().ToString("F2")+" 秒":"—")+"|玩家翻牌總時間除以翻牌次數，包含思考和操作時間。");
     }
 
     private struct CardSetup {

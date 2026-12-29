@@ -455,7 +455,7 @@ private void BindResultReturnButton()
 
     void EndGame()
     {
-        if (!isShowingWrong && currentTargetIndex < sortedNumbers.Count) RecordRoundSummary(TrialOutcome.Omitted, "timeout");
+        if (currentTargetIndex < sortedNumbers.Count) RecordRoundSummary(TrialOutcome.Omitted, "timeout");
         isGameRunning = false;
         HideAllButtons();
 
@@ -469,14 +469,16 @@ private void BindResultReturnButton()
             assessmentSessionId,
             CognitiveDomain.ProcessingSpeedVisualSearch,
             0f,
-            GetNumberCountForRound(Mathf.Max(1, round)));
+            GetNumberCountForRound(Mathf.Max(1, round)), score);
         earnedCoins = correctClickCount * coinPerCorrectClick + completedRounds * coinPerCompletedRound;
 
         CoinData.AddCoins(earnedCoins);
 
         if (resultPanel != null)
         {
-            resultPanel.SetActive(true);
+            resultPanel.SetActive(false);
+            MeadowUI.Result(1,$"{score} 分　金幣 +{earnedCoins}",cognitiveResult,0,
+            $"完成　{completedRounds} 關|依序點完所有數字才算完成。",$"錯誤　{wrongClickCount} 次|沒有按順序點選的次數。",$"正確點擊　{correctClickCount} 次|依順序點中的數字總數。","完成總時間　"+(completedRounds>0?(cognitiveResult.primaryOutcome/1000f).ToString("0.00")+" 秒":"—")+"|只加總完成回合的時間，請在相同關數及難度下比較。");
         }
 
         if (resultTitleText != null) resultTitleText.text = "本次測驗完成";

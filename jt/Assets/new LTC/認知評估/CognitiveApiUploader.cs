@@ -245,11 +245,12 @@ void OnDestroy()
                     {
                         metricCode = metricCode,
                         value = metric.value,
-                        calculationVersion = session.scoringVersion,
+                        calculationVersion = metric.key.Length == 3 && metric.key.ToUpperInvariant() == metricCode ? "numeric-v2" : session.scoringVersion,
                         domainCode = domainCode,
                         // Completed task scores are visible in play history; other metrics retain quality screening.
                         qualityFlag = session.result.eligibleForTrend ||
-                            (session.completed && metric.key == "task_performance_index") ? "valid" : "review"
+                            (session.completed && session.gameId != "number_order" && session.gameId != "number_sum"
+                                && metric.key == "task_performance_index") ? "valid" : "review"
                     });
                 }
             }
@@ -344,6 +345,8 @@ void OnDestroy()
         {
             switch ((value ?? string.Empty).Trim().ToLowerInvariant())
             {
+                case "play_points": return "PTS";
+                case "play_level": return "LVL";
                 case "valid_trial_count": case "vtc": return "VTC";
                 case "excluded_trial_rate": case "exr": return "EXR";
                 case "completion_rate": case "cpr": return "CPR";
@@ -369,6 +372,16 @@ void OnDestroy()
                 case "planning_median_execution_time": case "ext": return "EXT";
                 case "planning_rule_violation_count": case "rvc": return "RVC";
                 case "planning_round_completion_rate": case "pcr": return "PCR";
+                case "otp": return "OTP";
+                case "oci": return "OCI";
+                case "oer": return "OER";
+                case "ocm": return "OCM";
+                case "ort": return "ORT";
+                case "sur": return "SUR";
+                case "sor": return "SOR";
+                case "sfr": return "SFR";
+                case "sft": return "SFT";
+                case "sem": return "SEM";
                 default: return string.Empty;
             }
         }

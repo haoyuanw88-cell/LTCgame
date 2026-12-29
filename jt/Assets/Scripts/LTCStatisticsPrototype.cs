@@ -297,7 +297,9 @@ public class LTCStatisticsPrototype : MonoBehaviour
         var bunny=LTCPetCollectionService.GetIdleSprite("rabbit");
         if(bunny)AddIcon(view,"寵物兔子",bunny,.013f,.035f,.135f,.33f);
         var info=Label(view,"Status","",30,.12f,.70f,.95f,.80f,true);info.alignment=TextAlignmentOptions.Center;
-        Art("HeaderClear",.14f,.57f,.96f,.69f);
+        var headings=Panel(view,"表頭",new Color32(217,233,178,255),.14f,.57f,.96f,.69f);
+        for(int j=0;j<3;j++)Label(headings,"欄名"+j,new[]{"遊玩日期","遊玩時間","任務指數"}[j],37,j/3f,0,(j+1)/3f,1,true).alignment=TextAlignmentOptions.Center;
+        ButtonAt(view,"SessionDetails","本機詳情",.14f,.01f,.42f,.14f,new Color32(217,233,178,255)).onClick.AddListener(()=>LocalSessions(view,game));
         var lines=new TMP_Text[4,3];var bands=new RectTransform[4];
         for(int i=0;i<4;i++){var band=bands[i]=Panel(view,"紀錄列"+i,i%2==0?new Color32(253,239,208,255):new Color32(233,236,195,255),.14f,.46f-i*.108f,.96f,.56f-i*.108f);
             for(int j=0;j<3;j++){var t=lines[i,j]=Label(band,"值"+j,"",33,j/3f,0,(j+1)/3f,1,true);t.alignment=TextAlignmentOptions.Center;}}
@@ -314,6 +316,67 @@ public class LTCStatisticsPrototype : MonoBehaviour
                 for(int i=0;i<Mathf.Min(4,rows.Length);i++){bands[i].gameObject.SetActive(true);var r=rows[i];lines[i,0].text=r.Date.Replace("-","/");lines[i,1].text=Mathf.RoundToInt(r.Duration/1000f)+" 秒";lines[i,2].text=r.Score.ToString("0.#")+" 分";}
                 prev.interactable=page>0;next.interactable=data.More;}}
         prev.onClick.AddListener(()=>{page--;Load();});next.onClick.AddListener(()=>{page++;Load();});Load();
+    }
+    // Never match cloud dates to local sessions: multiple plays can share a date and score.
+    void LocalSessions(RectTransform view,int game){
+        if(view.Find("本機詳情"))return;
+        var key=LTC.Identity.PlayerIdentityService.Current.StableLocalPlayerKey;
+        var sessions=CognitiveAssessmentService.GetStatisticsHistory()
+            .Where(s=>s.anonymousUserId==key && s.gameId==GameIds[game] && s.result!=null &&
+                s.result.eligibleForTrend && s.result.validResponseCount>0 &&
+                s.result.performanceScore>=0 && s.result.performanceScore<=100)
+            .ToArray();
+        var card=Panel(view,"本機詳情",new Color32(255,249,234,255),.012f,.012f,.988f,.988f);
+        card.GetComponent<Image>().raycastTarget=true;
+        TMP_Text Line(string name,float y,float height,float size){
+            var text=Label(card,name,"",size,.04f,y,.96f,y+height,true);
+            text.alignment=TextAlignmentOptions.Center;
+            text.richText=false;
+            return text;
+        }
+        var title=Line("遊戲",.855f,.12f,42);
+        title.text=Titles[game]+"｜本機詳情";
+        var date=Line("時間",.73f,.105f,34);
+        var values=Enumerable.Range(0,4).Select(i=>Line("詳情"+i,.608f-.114f*i,.106f,35)).ToArray();
+        var count=Line("範圍",.155f,.096f,30);
+        var newer=ButtonAt(card,"Newer","較新一場",.05f,.018f,.31f,.146f,new Color32(223,235,183,255));
+        var older=ButtonAt(card,"Older","較早一場",.69f,.018f,.95f,.146f,new Color32(223,235,183,255));
+        ButtonAt(card,"CloseLocal","返回列表",.36f,.018f,.64f,.146f,new Color32(255,227,143,255))
+            .onClick.AddListener(()=>Destroy(card.gameObject));
+        int index=0;
+        void Render(){
+            newer.interactable=index>0;
+            older.interactable=index+1<sessions.Length;
+            if(sessions.Length==0){
+                values[0].text="這台裝置沒有可查看的有效場次";
+                values[1].text="雲端摘要不含逐題紀錄，無法還原。";
+                return;
+            }
+            var session=sessions[index];var r=session.result;
+            var end=DateTimeOffset.FromUnixTimeMilliseconds(session.endedAtUnixMs).ToLocalTime();
+            date.text=$"{end:yyyy/MM/dd HH:mm:ss}　任務指數 {r.performanceScore:0.#} / 100";
+            values[0].text=$"有效 {r.validResponseCount}　排除 {r.excludedResponseCount}　漏答 {r.omissionCount}";
+            values[1].text=$"成功 {r.correctCount}　錯誤 {r.incorrectCount}　練習 {r.practiceTrialCount}";
+            string Sec(float ms)=>ms>0?(ms/1000f).ToString("0.00")+" 秒":"—";
+            float Metric(string id)=>r.metrics?.FirstOrDefault(m=>m.key==id)?.value??0;
+            values[2].text="答對時間中位數　"+Sec(r.medianCorrectReactionTimeMs);
+            values[3].text="請比較同一難度的遊戲，不能用來診斷。";
+            if(game==0){
+                float hi=Metric("high_interference_median_rt"),lo=Metric("low_interference_median_rt");
+                values[2].text="高干擾 "+Sec(hi)+"　低干擾 "+Sec(lo);
+                values[3].text="正答中位數差（高減低）　"+(hi>0&&lo>0?((hi-lo)/1000f).ToString("0.00")+" 秒":"—");
+            }else if(game==1){
+                values[2].text="完成總時間　"+Sec(Metric("trail_total_completion_time"));
+                values[3].text="順序錯誤　"+(r.metrics?.Any(m=>m.key=="trail_sequence_error_count")==true?Metric("trail_sequence_error_count")+" 次":"—");
+            }else if(game==2){
+                values[2].text="最少步數達成率　"+(r.correctCount>0&&r.metrics?.Any(m=>m.key=="planning_optimal_solution_rate")==true?Metric("planning_optimal_solution_rate").ToString("0.#")+"%":"—");
+                values[3].text="首次操作前中位時間　"+Sec(Metric("planning_median_initial_thinking_time"));
+            }
+            count.text=$"第 {index+1} / {sessions.Length} 場　｜　最近 500 筆中的有效場次";
+        }
+        newer.onClick.AddListener(()=>{index--;Render();});
+        older.onClick.AddListener(()=>{index++;Render();});
+        Render();
     }
     void RefreshTrend()
     {

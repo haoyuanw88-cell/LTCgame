@@ -12,6 +12,8 @@ using UnityEngine.UI;
 
 // Grid coordinates are integers measured from the entire grass renderer's lower-left.
 // Camera movement never participates in the saved coordinate system.
+// Run after PetGardenPanels and PetCollectionBook.Start, before the first render.
+[DefaultExecutionOrder(200)]
 public sealed class GardenFurnitureController : MonoBehaviour
 {
     public static bool Editing { get; private set; }
@@ -45,7 +47,8 @@ public sealed class GardenFurnitureController : MonoBehaviour
     Texture2D gridTexture;
     readonly List<SpriteRenderer> gridLines = new List<SpriteRenderer>();
     Transform furnitureUi;
-    readonly List<Button> navigation = new List<Button>();
+    Transform popup;
+    GameObject editLauncher;
     Material gridMaterial;
     Vector3 previousCameraPosition;
     float previousCameraSize;
@@ -64,13 +67,15 @@ public sealed class GardenFurnitureController : MonoBehaviour
         if (scene.name == "PetGarden" && !FindFirstObjectByType<GardenFurnitureController>())
             new GameObject("Garden Furniture").AddComponent<GardenFurnitureController>();
     }
-    IEnumerator Start()
+    void Start()
     {
-        yield return null; yield return null; // Existing three launchers finish constructing first.
         canvas = GameObject.Find("Pet Garden UI")?.transform;
+        if (!canvas) { Debug.LogError("Pet Garden UI unavailable"); return; }
+        font = Resources.Load<TMP_FontAsset>("Shop/KAIU_Dynamic");
+        StyleNavigation();
         cam = Camera.main;
         var drag = cam ? cam.GetComponent<PetGardenCameraDrag>() : null;
-        if (!canvas || !drag || !drag.BackgroundRenderer) { Debug.LogError("Garden grass bounds unavailable"); yield break; }
+        if (!drag || !drag.BackgroundRenderer) { Debug.LogError("Garden grass bounds unavailable"); return; }
         grass = drag.BackgroundRenderer.bounds;
         float side = grass.size.x / Columns;
         cell = new Vector2(side, side);
@@ -79,10 +84,8 @@ public sealed class GardenFurnitureController : MonoBehaviour
         catalogue.AddRange(Resources.LoadAll<GardenFurnitureDefinition>("GardenV3").Where(d=>!string.IsNullOrEmpty(d.itemCode)));
         if(!catalogue.Any(d=>d.itemCode=="G_BALL"))
         {fallback=ScriptableObject.CreateInstance<GardenFurnitureDefinition>();fallback.itemCode="G_BALL";fallback.displayName="快樂球";fallback.icon=ball;catalogue.Add(fallback);}
-        font = Resources.Load<TMP_FontAsset>("Shop/KAIU_Dynamic");
         world = new GameObject("Saved garden furniture");
         world.transform.SetParent(transform);
-        StyleNavigation();
         BuildControls(); BuildGrid();
         identity = PlayerIdentityService.Current;
         identity.IdentityChanged += IdentityChanged;
@@ -165,7 +168,7 @@ public sealed class GardenFurnitureController : MonoBehaviour
         Editing = value; dragging = false;
         if (grid) grid.SetActive(value);
         if (toolbar) toolbar.SetActive(value);
-        foreach (var button in navigation) if (button) button.interactable = !value;
+        UpdateVisibility();
         if (!value) { CloseChooser(); draft = null; Render(); }
     }
     void Update()
@@ -201,6 +204,7 @@ public sealed class GardenFurnitureController : MonoBehaviour
     }
     void LateUpdate()
     {
+        UpdateVisibility();
         if(Editing && cam)UpdateGridWidth();
         if(!actions || !actions.activeSelf || !preview || !cam)return;
         var root=(RectTransform)furnitureUi;
@@ -208,7 +212,15 @@ public sealed class GardenFurnitureController : MonoBehaviour
         var uiCanvas=furnitureUi.GetComponent<Canvas>();
         Vector2 local;
         RectTransformUtility.ScreenPointToLocalPointInRectangle(root,screen,uiCanvas.renderMode==RenderMode.ScreenSpaceOverlay?null:uiCanvas.worldCamera,out local);
-        ((RectTransform)actions.transform).anchoredPosition=local+new Vector2(0,-55);
+        var controls=(RectTransform)actions.transform;
+        var margin=controls.rect.size*.5f+Vector2.one*12f;
+        var bounds=root.rect;
+        // Flip above the furniture near the bottom dock, then constrain both buttons.
+        float bottom=bounds.yMin+bounds.height*.18f+margin.y;
+        float y=local.y-55f<bottom?local.y+55f:local.y-55f;
+        controls.anchoredPosition=new Vector2(
+            Mathf.Clamp(local.x,bounds.xMin+margin.x,bounds.xMax-margin.x),
+            Mathf.Clamp(y,bottom,bounds.yMax-margin.y));
     }
     bool Valid() => draft!=null && draft.x>=0 && draft.y>=0 && draft.x<Columns && draft.y<Rows && !placements.Any(p=>p.id!=draft.id&&p.x==draft.x&&p.y==draft.y);
     void NewFurniture(string code)
@@ -239,22 +251,49 @@ public sealed class GardenFurnitureController : MonoBehaviour
         if(gridSprite)Destroy(gridSprite);if(gridTexture)Destroy(gridTexture);
         if(furnitureUi)Destroy(furnitureUi.gameObject);
     }
+    static readonly string[] Launchers={"Pet Management Button","背包按鈕","圖鑑按鈕","Return Main Menu Button"};
+    bool? lastHidden;
+    void UpdateVisibility()
+    {
+        if(!canvas||!furnitureUi)return;
+        if(!popup)popup=canvas.Find("寵物視窗遮罩");
+        bool modal=PetCollectionBook.ModalOpen||(popup&&popup.gameObject.activeInHierarchy);
+        if(furnitureUi.gameObject.activeSelf==modal)furnitureUi.gameObject.SetActive(!modal);
+        bool hidden=modal||Editing;
+        if(lastHidden==hidden)return;
+        lastHidden=hidden;
+        editLauncher.SetActive(!hidden);
+        foreach(var id in Launchers)
+        {
+            var target=canvas.Find(id);
+            if(target)target.gameObject.SetActive(!hidden);
+        }
+        var title=canvas.Find("Garden title");
+        if(title)title.gameObject.SetActive(!hidden);
+    }
+    internal static void StyleLauncher(Button button,int i)
+    {
+        var target=(RectTransform)button.transform;
+        button.image.sprite=Resources.Load<Sprite>("GardenV3/cream");
+        button.image.preserveAspect=false;
+        if(i<3)Place(target,.03f+i*.325f,.035f,.32f+i*.325f,.17f);
+        else Place(target,.80f,.85f,.98f,.96f);
+        foreach(var label in target.GetComponentsInChildren<TMP_Text>(true)){
+            Place(label.rectTransform,i==1?.28f:.10f,.17f,.90f,.83f);
+            label.alignment=TextAlignmentOptions.Center;
+            label.fontSizeMax=i==3?32:40;label.fontSizeMin=22;label.enableAutoSizing=true;
+            label.textWrappingMode=TextWrappingModes.NoWrap;
+            label.overflowMode=TextOverflowModes.Ellipsis;
+        }
+    }
     void StyleNavigation()
     {
-        string[] names={"Pet Management Button","背包按鈕","圖鑑按鈕","Return Main Menu Button"};
-        for(int i=0;i<names.Length;i++)
-        {
-            var target=canvas.Find(names[i]);if(!target)continue;
-            var button=target.GetComponent<Button>();navigation.Add(button);
-            button.image.sprite=Resources.Load<Sprite>("GardenV3/cream");button.image.preserveAspect=false;
-            if(i<3)Place((RectTransform)target,.03f+i*.325f,.035f,.32f+i*.325f,.17f);
-            else Place((RectTransform)target,.81f,.85f,.98f,.96f);
-            foreach(var image in target.GetComponentsInChildren<Image>()) if(image!=button.image) image.preserveAspect=true;
-            foreach(var label in target.GetComponentsInChildren<TMP_Text>()) {label.fontSizeMax=i==3?26:36;label.fontSizeMin=20;label.enableAutoSizing=true;}
+        foreach(int i in new[]{0,3}){
+            var target=canvas.Find(Launchers[i]);
+            if(target)StyleLauncher(target.GetComponent<Button>(),i);
         }
-        var reset=canvas.Find("測試用寵物重置按鈕");if(reset)reset.gameObject.SetActive(false);
         var title=Panel(canvas,"Garden title","cream",.02f,.82f,.30f,.98f);
-        Label(title,"寵物花園\n<size=20>和毛孩一起度過悠閒時光</size>",32);
+        Label(title,"寵物花園",42);
     }
     void BuildControls()
     {
@@ -265,12 +304,17 @@ public sealed class GardenFurnitureController : MonoBehaviour
         var launch=Button(furnitureUi,"佈置花園",.79f,.20f,.98f,.30f,()=>{
             if(busy)return; SetEditing(!Editing); if(Editing){ready=false;StartCoroutine(Reload(epoch));}
         });
-        toolbar=new GameObject("Decoration toolbar",typeof(RectTransform));toolbar.transform.SetParent(furnitureUi,false);Place((RectTransform)toolbar.transform,.03f,.70f,.60f,.82f);
+        editLauncher=launch.gameObject;
+        toolbar=new GameObject("Decoration toolbar",typeof(RectTransform));
+        toolbar.transform.SetParent(furnitureUi,false);
+        // Editing zoom leaves the lower 15% clear of the placement grid.
+        Place((RectTransform)toolbar.transform,.215f,.018f,.785f,.138f);
         Button(toolbar.transform,"挑選家具",0,0,.48f,1,()=>{if(busy)return;if(!ready){status.text="正在讀取家具，請稍候";return;}if(draft!=null){status.text="請先按家具下方的勾或叉";return;}OpenChooser();});
         Button(toolbar.transform,"完成佈置",.52f,0,1,1,()=>{if(!busy)SetEditing(false);});
         var hint=Panel(furnitureUi,"Garden status","cream",.32f,.87f,.78f,.95f);
         hint.GetComponent<Image>().color=Color.clear;
-        status=Label(hint,"正在讀取花園存檔…",22);
+        status=Label(hint,"正在讀取花園存檔…",28);
+        status.richText=false;
         toolbar.SetActive(false);
         BuildActions();
     }
@@ -344,14 +388,16 @@ public sealed class GardenFurnitureController : MonoBehaviour
     {
         var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);
         var image=go.GetComponent<Image>();image.sprite=Resources.Load<Sprite>("GardenV3/"+asset);
-        image.preserveAspect=asset=="cream" || asset=="green";
+        // Keep the painted bounds aligned with the anchored text and tap area.
+        image.preserveAspect=false;
         Place((RectTransform)go.transform,x0,y0,x1,y1);return go.transform;
     }
     TMP_Text Label(Transform parent,string value,int size)
     {
         var go=new GameObject("Label",typeof(RectTransform),typeof(TextMeshProUGUI));go.transform.SetParent(parent,false);
         var text=go.GetComponent<TMP_Text>();text.font=font;text.text=value;text.fontSize=size;text.color=new Color(.34f,.22f,.13f);
-        text.alignment=TextAlignmentOptions.Center;text.raycastTarget=false;text.enableAutoSizing=true;text.fontSizeMin=16;text.fontSizeMax=size;
+        text.alignment=TextAlignmentOptions.Center;text.raycastTarget=false;text.enableAutoSizing=true;text.fontSizeMin=Mathf.Min(21,size);text.fontSizeMax=size;
+        text.overflowMode=TextOverflowModes.Ellipsis;
         Place(text.rectTransform,.08f,.12f,.92f,.88f);return text;
     }
     Button Button(Transform parent,string value,float x0,float y0,float x1,float y1,UnityEngine.Events.UnityAction action,string asset="cream")

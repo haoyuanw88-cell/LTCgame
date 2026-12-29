@@ -59,9 +59,6 @@ public sealed class PetCollectionBook : MonoBehaviour
     {
         var go=new GameObject("圖鑑按鈕",typeof(RectTransform),typeof(Image),typeof(Button));
         go.transform.SetParent(garden,false);
-        var r=(RectTransform)go.transform;var original=(RectTransform)source.transform;
-        r.anchorMin=r.anchorMax=Vector2.zero;r.pivot=Vector2.zero;r.sizeDelta=original.sizeDelta;
-        r.anchoredPosition=original.anchoredPosition+new Vector2(710,0);
         var image=go.GetComponent<Image>();image.sprite=source.image.sprite;image.preserveAspect=true;
         launcher=go.GetComponent<Button>();launcher.targetGraphic=image;
         TMP_Text sourceLabel = source.GetComponentInChildren<TMP_Text>(true);
@@ -77,6 +74,7 @@ public sealed class PetCollectionBook : MonoBehaviour
         }
         Fill(label.rectTransform,.30f,.18f,.94f,.82f);
         launcher.onClick.AddListener(Open);
+        GardenFurnitureController.StyleLauncher(launcher,2);
     }
 
     void BuildModal()

@@ -264,13 +264,17 @@ namespace LTCCognitiveAssessment
         }
 
         public static CognitiveGameResult CompleteGame(string id, CognitiveDomain domain,
-            float conditionEffectMs = 0f, float difficultyReached = 0f)
+            float conditionEffectMs = 0f, float difficultyReached = 0f, int? playScore = null, int level = 0)
         {
             if (!ActiveSessions.TryGetValue(id, out var session))
                 throw new InvalidOperationException("找不到認知評估 Session：" + id);
             session.completed = true;
             session.endedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             session.result = CognitiveScoring.BuildGameResult(session, domain, conditionEffectMs, difficultyReached);
+            if (playScore.HasValue && session.result.eligibleForTrend) {
+                session.result.metrics.Add(new CognitiveMetric { key="play_points",value=playScore.Value,unit="points" });
+                session.result.metrics.Add(new CognitiveMetric { key="play_level",value=level,unit="level" });
+            }
             repository.Save(session);
             LTCProgressionService.RecordCompletedGame(session);
             CognitiveApiUploader.Enqueue(session);
@@ -527,7 +531,39 @@ namespace LTCCognitiveAssessment
             result.completionRate = rounds.Count > 0 ? (float)completed / rounds.Count : 0f;
             float totalCompletionMs = rounds.Where(trial => trial.outcome == TrialOutcome.Correct)
                 .Sum(trial => (float)Math.Max(0, trial.roundElapsedMs));
-            int sequenceErrors = formal.Count(trial => trial.eventKind == "response" && trial.errorType == "sequence_error");
+            var clicks = formal.Where(t => t.eventKind == "response" && string.IsNullOrEmpty(t.exclusionReason))
+                .ToLookup(t => t.roundIndex);
+            int sequenceErrors = 0, hits = 0, targets = 0;
+            float elapsed = 0;
+            var consecutive = new List<float>();
+            var recovery = new List<float>();
+            foreach (var r in rounds)
+            {
+                elapsed += r.roundElapsedMs;
+                if (r.outcome == TrialOutcome.Correct) targets += r.stimulusCount;
+                CognitiveTrialRecord previous = null;
+                foreach (var c in clicks[r.roundIndex].OrderBy(t => t.trialIndex))
+                {
+                    if (c.outcome == TrialOutcome.Incorrect) sequenceErrors++;
+                    if (c.outcome == TrialOutcome.Correct)
+                    {
+                        hits++;
+                        if (previous != null && c.reactionTimeMs > 0)
+                        {
+                            if (previous.outcome == TrialOutcome.Correct) consecutive.Add(c.reactionTimeMs);
+                            if (previous.outcome == TrialOutcome.Incorrect) recovery.Add(c.reactionTimeMs);
+                        }
+                    }
+                    previous = c;
+                }
+            }
+            consecutive.Sort();
+            recovery.Sort();
+            if (targets > 0) AddMetric(result,"otp",totalCompletionMs/targets,"ms","完成關的總時間除以格數，包含錯誤提示。請比較相同難度。");
+            if (consecutive.Count > 0) AddMetric(result,"oci",Median(consecutive),"ms","同一關連續兩次答對的間隔中位數，不含第一下。");
+            if (hits+sequenceErrors > 0) AddMetric(result,"oer",100f*sequenceErrors/(hits+sequenceErrors),"percent","按錯順序的次數占有效點擊的比例。請搭配速度看。");
+            if (elapsed > 0) AddMetric(result,"ocm",60000f*hits/elapsed,"per_min","有效回合內答對格數換算成每分鐘，不含換關時間。");
+            if (recovery.Count > 0) AddMetric(result,"ort",Median(recovery),"ms","按錯後，從可再按到下一次點對的中位時間，不含提示。");
             result.primaryOutcomeCode = "trail_total_completion_time";
             result.primaryOutcome = totalCompletionMs;
             result.primaryOutcomeUnit = "ms";
@@ -552,7 +588,20 @@ namespace LTCCognitiveAssessment
                 .Select(trial => (float)trial.initialPlanningTimeMs).OrderBy(x => x).ToList();
             var executionTimes = completedRounds.Where(trial => trial.roundElapsedMs >= trial.initialPlanningTimeMs)
                 .Select(trial => (float)(trial.roundElapsedMs - trial.initialPlanningTimeMs)).OrderBy(x => x).ToList();
-            int violations = formal.Count(trial => trial.eventKind == "selection" && trial.outcome == TrialOutcome.Incorrect);
+            int violations = rounds.Count(r => r.errorType == "sum_exceeded_target");
+            var undo = formal.Where(t => t.eventKind == "selection" && t.errorType == "selection_removed"
+                && string.IsNullOrEmpty(t.exclusionReason)).ToLookup(t => t.roundIndex);
+            var first = rounds.Where(r => r.actionCount > 0 && r.initialPlanningTimeMs > 0 &&
+                r.initialPlanningTimeMs <= r.roundElapsedMs).Select(r => (float)r.initialPlanningTimeMs).OrderBy(x => x).ToList();
+            if (first.Count > 0) AddMetric(result,"sft",Median(first),"ms","出題到第一次操作的中位時間，含未成功關，也包含看題與點擊。");
+            if (excessMoves.Count > 0) AddMetric(result,"sem",Median(excessMoves),"count","完成關的操作數減最少步數，再取中位數。取消也算一步。");
+            if (rounds.Count > 0)
+            {
+                AddMetric(result,"sur",rounds.Sum(r => undo[r.roundIndex].Count()),"count","有效回合中取消選取的總次數，不代表一定算錯。");
+                AddMetric(result,"sor",100f*violations/rounds.Count,"percent","超過目標的關數除以有效關數，含逾時關。");
+                int clean = completedRounds.Count(r => r.actionCount > 0 && !undo.Contains(r.roundIndex) && r.errorCount == 0);
+                AddMetric(result,"sfr",100f*clean/rounds.Count,"percent","未取消就完成的關數除以有效關數。不一定是最少步數。");
+            }
 
             result.primaryOutcomeCode = "planning_optimal_solution_rate";
             result.primaryOutcome = optimalRate;

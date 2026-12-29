@@ -84,7 +84,6 @@ public sealed class PetGardenPanels : MonoBehaviour
         BuildBagButton(management);
         MatchNavigationText(canvas.Find("Return Main Menu Button")?.GetComponent<Button>(), management);
         BuildPopup();
-        BuildResetButton(management);
     }
 
     void OnDestroy()
@@ -105,11 +104,6 @@ public sealed class PetGardenPanels : MonoBehaviour
     {
         var button = CreateButton(canvas, "背包按鈕", management.GetComponent<Image>().sprite);
         var rect = (RectTransform)button.transform;
-        var source = (RectTransform)management.transform;
-        rect.anchorMin = rect.anchorMax = new Vector2(0f, 0f);
-        rect.pivot = new Vector2(0f, 0f);
-        rect.anchoredPosition = new Vector2(source.anchoredPosition.x + 355f, source.anchoredPosition.y);
-        rect.sizeDelta = source.sizeDelta;
         var icon = CreateImage(button.transform, "背包圖示", Resources.Load<Sprite>("PetUI/backpack"), Color.white);
         Place(icon.rectTransform, .08f, .25f, .29f, .75f);
         icon.preserveAspect = true;
@@ -127,6 +121,7 @@ public sealed class PetGardenPanels : MonoBehaviour
         }
         Place(label.rectTransform, .30f, .18f, .94f, .82f);
         button.onClick.AddListener(OpenBag);
+        GardenFurnitureController.StyleLauncher(button,1);
     }
 
     void MatchNavigationText(Button target, Button source)
@@ -144,7 +139,7 @@ public sealed class PetGardenPanels : MonoBehaviour
         targetLabel.enableAutoSizing = sourceLabel.enableAutoSizing;
         targetLabel.fontSizeMin = sourceLabel.fontSizeMin;
         targetLabel.fontSizeMax = sourceLabel.fontSizeMax;
-        Place(targetLabel.rectTransform, .30f, .18f, .94f, .82f);
+        GardenFurnitureController.StyleLauncher(target,3);
     }
 
     void BuildResetButton(Button source)

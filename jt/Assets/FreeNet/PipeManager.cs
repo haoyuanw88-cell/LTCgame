@@ -484,7 +484,8 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
             assessmentSessionId,
             CognitiveDomain.VisuospatialAbility,
             0f,
-            moveCount);
+            moveCount,moveCount,levelSelection?levelSelection.SelectedIndex+1:0);
+        MeadowUI.Result(5,"水管接通！",null,levelSelection?levelSelection.SelectedIndex+1:0,$"步數　{moveCount} 步|旋轉水管的總步數，同一關卡步數較少代表操作較精簡。",$"用時　{elapsedTime:0.0} 秒|從開始到接通的遊戲時間，包含觀察與操作。");
     }
 
     IEnumerator PopUpEffect(Transform target)

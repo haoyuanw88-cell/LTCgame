@@ -318,11 +318,12 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
             assessmentSessionId,
             CognitiveDomain.ProcessingSpeedVisualSearch,
             0f,
-            score);
+            score, score);
 
         if (resultPanel != null)
         {
-            resultPanel.SetActive(true);
+            resultPanel.SetActive(false);
+            MeadowUI.Result(3,$"{score} 分　金幣 +{earnedCoins}",null,0,$"命中　{hitCount} 次|成功抓到地鼠的次數。",$"漏掉　{missCount} 次|未抓到的地鼠數。",$"誤抓炸彈　{bombHitCount} 次|誤抓非目標物的次數。",$"出手　{shotCount} 次|所有出手的次數。","命中率　"+(shotCount>0?accuracy.ToString("0.#")+"%":"—")+"|命中次數除以出手次數，不是除以出現的地鼠數。");
         }
 
         if (resultText != null)

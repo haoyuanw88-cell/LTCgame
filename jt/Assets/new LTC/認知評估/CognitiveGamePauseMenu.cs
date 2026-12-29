@@ -40,7 +40,7 @@ public sealed class CognitiveGamePauseMenu : MonoBehaviour
         if (pauseButton != null) pauseButton.onClick.AddListener(OpenPauseMenu);
         if (resumeButton != null) resumeButton.onClick.AddListener(ResumeGame);
         if (homeButton != null) homeButton.onClick.AddListener(ReturnHomeWithoutSaving);
-        AddSettingsButton();
+        if (pausePanel) MeadowUI.Pause(this);
         if (messageText != null)
         {
             messageText.text = resumeKeepsProgress ? "返回遊戲時，會保留目前進度，\n從暫停的位置繼續遊戲。\n回到主頁則不儲存本次紀錄。" :
