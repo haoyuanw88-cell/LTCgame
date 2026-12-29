@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using LTC.Identity;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,20 +19,28 @@ internal static class LTCLevelSelection
 
     public static bool IsCleared(string catalog, ScriptableObject level)
     {
-        return level != null && PlayerPrefs.GetInt(ProgressKey(catalog, level), 0) == 1;
+        return level != null && IsCleared(catalog, level.name, PlayerIdentityService.Current.StableLocalPlayerKey);
     }
 
     public static void MarkCleared(string catalog, ScriptableObject level)
     {
         if (level == null || IsCleared(catalog, level)) return;
-        PlayerPrefs.SetInt(ProgressKey(catalog, level), 1);
+        SetCleared(catalog, level.name, PlayerIdentityService.Current.StableLocalPlayerKey);
         PlayerPrefs.Save();
+        LTCLevelProgressSync.Request(catalog);
     }
 
-    private static string ProgressKey(string catalog, ScriptableObject level)
-    {
-        return ProgressPrefix + catalog + "." + level.name;
-    }
+    internal static bool IsCleared(string catalog, string level, string owner) =>
+        PlayerPrefs.GetInt(ScopedKey(catalog, level, owner)) == 1;
+
+    internal static bool WasClearedLocally(string catalog, string level) =>
+        PlayerPrefs.GetInt(ProgressPrefix + catalog + "." + level) == 1;
+
+    internal static void SetCleared(string catalog, string level, string owner) =>
+        PlayerPrefs.SetInt(ScopedKey(catalog, level, owner), 1);
+
+    private static string ScopedKey(string catalog, string level, string owner) =>
+        "LTC.PlayerLevelCleared." + owner + "." + catalog + "." + level;
 
     public static void UpdateTile(Button button, TMP_Text number, TMP_Text details, bool locked, bool cleared)
     {

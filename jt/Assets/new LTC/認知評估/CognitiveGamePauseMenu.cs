@@ -67,7 +67,7 @@ public sealed class CognitiveGamePauseMenu : MonoBehaviour
         PlacePauseButton(resumeButton, .08f, .36f);
         PlacePauseButton(settings, .37f, .63f);
         PlacePauseButton(homeButton, .64f, .92f);
-        LTCGameSettingsPanel.AttachToPause(pausePanel, controls.gameObject, settings);
+        LTCGameSettingsPanel.AttachToPause(pausePanel, controls.gameObject, settings, LeaveAssessment);
     }
 
     private static void PlacePauseButton(Button button, float left, float right)
@@ -128,11 +128,16 @@ public sealed class CognitiveGamePauseMenu : MonoBehaviour
 
     public void ReturnHomeWithoutSaving()
     {
+        LeaveAssessment();
+        LTC.Mobile.LTCSceneLoader.LoadScene(gameHomeScene);
+    }
+
+    private void LeaveAssessment()
+    {
         Time.timeScale = 1f;
         IsGamePaused = false;
         pauseTarget?.CancelCurrentAssessment();
         isPaused = false;
-        LTC.Mobile.LTCSceneLoader.LoadScene(gameHomeScene);
     }
 
     private void OnDisable()

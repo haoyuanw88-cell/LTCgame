@@ -1,0 +1,5 @@
+{
+    "name": "LTC.MediaPipeSamples",
+    "references": ["Mediapipe.Runtime", "UnityEngine.UI"],
+    "excludePlatforms": ["WebGL"]
+}

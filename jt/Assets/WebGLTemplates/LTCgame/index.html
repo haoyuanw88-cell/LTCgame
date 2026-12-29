@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#eee2cd">
+  <title>LTCgame 網頁測試版</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right)
+               env(safe-area-inset-bottom) env(safe-area-inset-left);
+      background: #ebdfc8;
+      color: #473628;
+      font: 1rem/1.5 system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    main { position: relative; width: min(100%, calc(100vh * 16 / 9)); }
+    @supports (height: 100dvh) {
+      main {
+        width: min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+      }
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 16 / 9;
+      background: #f4ebd9;
+      touch-action: none;
+      outline-offset: -3px;
+    }
+    .status, .rotate {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      padding: 12px;
+      text-align: center;
+      background: #f4ebd9;
+    }
+    .status h1 { margin: 0; font-size: clamp(1.25rem, 5vw, 2rem); }
+    .status p { margin: .4rem 0; }
+    progress { width: min(16rem, 100%); height: 12px; margin: .4rem auto; accent-color: #54734e; }
+    button {
+      justify-self: center;
+      min-height: 44px;
+      padding: 0 1rem;
+      color: #fff9ed;
+      background: #496747;
+      border: 0;
+      border-radius: 999px;
+      font: inherit;
+      cursor: pointer;
+    }
+    .rotate { display: none; }
+    .google-sign-in {
+      position: absolute;
+      top: 63%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    @media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+      main[data-state="ready"] .rotate { display: grid; }
+      .google-sign-in { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main id="game" data-state="loading">
+    <canvas id="unity-canvas" width="1366" height="768" tabindex="0" aria-label="LTCgame"></canvas>
+    <section id="status" class="status" aria-live="polite">
+      <h1>LTCgame 網頁測試版</h1>
+      <p id="message">正在載入遊戲，請稍候。</p>
+      <progress id="progress" max="1" value="0" aria-label="載入進度"></progress>
+      <button id="retry" type="button" hidden>重新載入</button>
+    </section>
+    <div id="google-sign-in" class="google-sign-in" hidden></div>
+    <p class="rotate">請將手機轉為橫向遊玩。</p>
+  </main>
+  <script src="google-login.js"></script>
+  <script>
+    const game = document.getElementById("game");
+    const status = document.getElementById("status");
+    const message = document.getElementById("message");
+    const progress = document.getElementById("progress");
+    const retry = document.getElementById("retry");
+    const build = "Build/";
+
+    function showError(error) {
+      console.error(error);
+      game.dataset.state = "error";
+      status.hidden = false;
+      message.textContent = "遊戲載入失敗，請確認網路連線後再試一次。";
+      progress.hidden = true;
+      retry.hidden = false;
+    }
+
+    const config = {
+      dataUrl: build + "{{{ DATA_FILENAME }}}",
+      frameworkUrl: build + "{{{ FRAMEWORK_FILENAME }}}",
+      codeUrl: build + "{{{ CODE_FILENAME }}}",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+      productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+      devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      autoSyncPersistentDataPath: true,
+      showBanner(text, type) {
+        if (type === "error") showError(text);
+        else console.warn(text);
+      },
+      errorHandler(error) {
+        showError(error);
+        return true;
+      }
+    };
+
+    retry.addEventListener("click", () => location.reload());
+    const loader = document.createElement("script");
+    loader.src = build + "{{{ LOADER_FILENAME }}}";
+    loader.onerror = showError;
+    loader.onload = () => {
+      createUnityInstance(document.getElementById("unity-canvas"), config, (ratio) => {
+        progress.value = ratio;
+      }).then((instance) => {
+        game.dataset.state = "ready";
+        status.hidden = true;
+        window.LTCWebGoogle?.attach(instance);
+      }).catch(showError);
+    };
+    document.body.append(loader);
+  </script>
+</body>
+</html>

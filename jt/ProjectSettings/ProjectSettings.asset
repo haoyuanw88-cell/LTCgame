@@ -84,7 +84,7 @@ PlayerSettings:
   androidFullscreenMode: 1
   androidAutoRotationBehavior: 1
   androidPredictiveBackSupport: 1
-  androidApplicationEntry: 2
+  androidApplicationEntry: 1
   defaultIsNativeResolution: 1
   macRetinaSupport: 1
   runInBackground: 1
@@ -172,11 +172,11 @@ PlayerSettings:
   applicationIdentifier:
     Android: tw.edu.ncut.ltcgame
     Standalone: com.Unity-Technologies.com.unity.template.urp-blank
-    iPhone: com.Unity-Technologies.com.unity.template.urp-blank
+    iPhone: tw.edu.ncut.ltcgame
   buildNumber:
     Standalone: 0
     VisionOS: 0
-    iPhone: 0
+    iPhone: 1
     tvOS: 0
   overrideDefaultApplicationIdentifier: 1
   AndroidBundleVersionCode: 1
@@ -576,9 +576,9 @@ PlayerSettings:
   enableInternalProfiler: 0
   logObjCUncaughtExceptions: 1
   enableCrashReportAPI: 0
-  cameraUsageDescription: 
+  cameraUsageDescription: "\u76F8\u6A5F\u4F9B\u958B\u555F\u9700\u8981\u93E1\u982D\u7684\u5F71\u50CF\u8FA8\u8B58\u529F\u80FD\u6642\u4F7F\u7528\u3002"
   locationUsageDescription: 
-  microphoneUsageDescription: 
+  microphoneUsageDescription: "\u53EA\u6709\u5728\u4F60\u6309\u4E0B\u8A9E\u97F3\u6309\u9215\u6642\uFF0C\u624D\u6703\u4F7F\u7528\u9EA5\u514B\u98A8\u9304\u97F3\u4E26\u8F49\u6210\u6587\u5B57\u3002"
   bluetoothUsageDescription: 
   macOSTargetOSVersion: 12.0
   switchNMETAOverride: 

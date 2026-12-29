@@ -3,7 +3,9 @@ using LTCCognitiveAssessment;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+#if !UNITY_WEBGL || UNITY_EDITOR
 using Mediapipe.Unity.Sample.HandLandmarkDetection;
+#endif
 
 public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
 {
@@ -11,8 +13,10 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
     public void RestartCurrentItemAfterPause() { }
     public void CancelCurrentAssessment() { gameRunning = false; gameEnded = true; if (tutorialView != null) tutorialView.SetActive(false); HideAllMoles(); StopAllCoroutines(); CognitiveAssessmentService.CancelGame(assessmentSessionId); assessmentSessionId = null; }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
     [Header("MediaPipe")]
     public HandLandmarkerRunner handDataSource;
+#endif
 
     [Header("地鼠清單")]
     public Mole[] moles;
@@ -116,6 +120,13 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
             timer = 0f;
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+        {
+            UpdateFromMediaPipe(Touchscreen.current.primaryTouch.position.ReadValue(), true, true);
+            return;
+        }
+#endif
         if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame)
         {
             UpdateFromMediaPipe(Mouse.current.position.ReadValue(), true, true);
@@ -130,6 +141,9 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         if (gameEnded) yield break;
         if (countdownText != null) countdownText.gameObject.SetActive(true);
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        while (CognitiveGamePauseMenu.IsGamePaused) yield return null;
+#else
         float cameraWait = 0f;
         while (CognitiveGamePauseMenu.IsGamePaused || (handDataSource != null && !handDataSource.HasLatestResult && cameraWait < 8f))
         {
@@ -142,6 +156,7 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
             cameraWait += Time.deltaTime;
             yield return null;
         }
+#endif
 
         yield return StartCountdown();
     }
@@ -183,7 +198,11 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         assessmentSessionId = CognitiveAssessmentService.BeginGame(
             "gopher_reaction",
             CognitiveProtocolRegistry.ProtocolVersion,
+#if UNITY_WEBGL && !UNITY_EDITOR
+            inputMethod: "touch_or_mouse");
+#else
             inputMethod: "hand_tracking_or_mouse");
+#endif
     }
 
     void SpawnRandomMole()

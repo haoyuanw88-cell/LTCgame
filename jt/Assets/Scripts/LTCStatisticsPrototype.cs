@@ -107,7 +107,14 @@ public class LTCStatisticsPrototype : MonoBehaviour
         DestroyImmediate(graph.GetComponent<Image>());
         chart=graph.gameObject.AddComponent<CognitiveTrendChartGraphic>();
         chart.raycastTarget=false;
-        for(int i=0;i<=4;i++) Label(p,"Y"+i,(i*25).ToString(),17,.02f,.13f+i*.08125f,.083f,.18f+i*.08125f);
+        for (int i = 0; i <= 4; i++)
+        {
+            float fraction = i / 4f;
+            RectTransform label = Label(graph, "Y" + i, (i * 25).ToString(), 17, 0, fraction, 0, fraction).rectTransform;
+            float offset = Mathf.Lerp(CognitiveTrendChartGraphic.PlotInset, -CognitiveTrendChartGraphic.PlotInset, fraction);
+            label.offsetMin = new Vector2(-110f, offset - 24f);
+            label.offsetMax = new Vector2(-12f, offset + 24f);
+        }
         rangeCaption=Label(p,"Dates","29 天前",17,.10f,.085f,.50f,.14f);
         var today=Label(p,"Today","今天",17,.80f,.085f,.96f,.14f);today.alignment=TextAlignmentOptions.MidlineRight;
         trendStatus=Label(p,"Status","尚無有效紀錄",30,.1f,0,.95f,.085f);

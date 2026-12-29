@@ -134,6 +134,112 @@ namespace LTC.Tests
         }
 
         [UnityTest]
+        public IEnumerator QuitConfirmationCanBeCancelledAndReopensWithSettings()
+        {
+            SceneManager.LoadScene("GameScene"); yield return null; yield return null;
+            var root = Find("CognitiveGameCatalogController").transform.Find("Cognitive Catalog Canvas");
+            var entry = root.Find("我的頁/個人資料內容/設定").GetComponent<Button>();
+            entry.onClick.Invoke();
+            var page = root.Find("設定頁");
+            var quit = page.Find("退出遊戲").GetComponent<Button>();
+            var confirmation = page.Find("退出遊戲確認");
+            var cancel = confirmation.Find("確認卡片/取消").GetComponent<Button>();
+            var eventSystem = UnityEngine.EventSystems.EventSystem.current;
+
+            Assert.IsFalse(confirmation.gameObject.activeSelf);
+            quit.onClick.Invoke();
+            Assert.IsTrue(confirmation.gameObject.activeInHierarchy);
+            Assert.AreEqual(page.childCount - 1, confirmation.GetSiblingIndex());
+            Assert.AreSame(cancel.gameObject, eventSystem.currentSelectedGameObject);
+
+            cancel.onClick.Invoke();
+            Assert.IsFalse(confirmation.gameObject.activeSelf);
+            Assert.IsTrue(page.gameObject.activeInHierarchy);
+            Assert.AreSame(quit.gameObject, eventSystem.currentSelectedGameObject);
+
+            quit.onClick.Invoke();
+            page.Find("返回我的頁").GetComponent<Button>().onClick.Invoke();
+            entry.onClick.Invoke();
+            Assert.IsFalse(confirmation.gameObject.activeSelf);
+        }
+
+        [UnityTest]
+        public IEnumerator SettingsReturnsToTitleWithACancellableExitButton()
+        {
+            SceneManager.LoadScene("GameScene"); yield return null; yield return null;
+            var root = Find("CognitiveGameCatalogController").transform.Find("Cognitive Catalog Canvas");
+            root.Find("我的頁/個人資料內容/設定").GetComponent<Button>().onClick.Invoke();
+            yield return WaitForSceneLoader();
+            root.Find("設定頁/返回標題介面").GetComponent<Button>().onClick.Invoke();
+            yield return WaitForSceneLoader();
+            Assert.AreEqual("LoginScene", SceneManager.GetActiveScene().name);
+
+            var exit = GameObject.Find("ExitGameButton").GetComponent<Button>();
+            Assert.IsTrue(exit.isActiveAndEnabled && exit.IsInteractable());
+            var confirmation = exit.transform.parent.Find("退出遊戲確認");
+            Assert.IsFalse(confirmation.gameObject.activeSelf);
+            exit.onClick.Invoke();
+            Assert.IsTrue(confirmation.gameObject.activeInHierarchy);
+            confirmation.Find("確認卡片/取消").GetComponent<Button>().onClick.Invoke();
+            Assert.IsFalse(confirmation.gameObject.activeSelf);
+            Assert.AreEqual("LoginScene", SceneManager.GetActiveScene().name);
+        }
+
+        [UnityTest]
+        public IEnumerator TitleFeedbackRejectsBlankInputAndKeepsUnsentDraft()
+        {
+            SceneManager.LoadScene("LoginScene"); yield return null; yield return null;
+            var title = GameObject.Find("ExitGameButton").transform.parent;
+            var entry = title.Find("問題回饋").GetComponent<Button>();
+            var dialog = title.Find("問題回饋視窗");
+            var submit = dialog.Find("內容/送出意見").GetComponent<Button>();
+            var close = dialog.Find("內容/關閉").GetComponent<Button>();
+            var input = dialog.Find("內容/意見輸入").GetComponents<Component>()
+                .Single(component => component.GetType().Name == "TMP_InputField");
+
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+            entry.onClick.Invoke();
+            Assert.IsTrue(dialog.gameObject.activeInHierarchy);
+            Assert.IsFalse(submit.interactable);
+            input.GetType().GetProperty("text").SetValue(input, "　 ");
+            Assert.IsFalse(submit.interactable);
+            const string draft = "無法登入\n請協助確認。";
+            input.GetType().GetProperty("text").SetValue(input, draft);
+            Assert.IsTrue(submit.interactable);
+            close.onClick.Invoke();
+            entry.onClick.Invoke();
+            Assert.AreEqual(draft, Property(input, "text"));
+        }
+
+        [UnityTest]
+        public IEnumerator ReturningToTitleFromPausedSettingsClearsPause()
+        {
+            SetPreference(false);
+            SceneManager.LoadScene("js"); yield return null; yield return null;
+            var pause = Find("CognitiveGamePauseMenu");
+            Call(pause, "OpenPauseMenu");
+            Assert.AreEqual(0f, Time.timeScale);
+            var pausePanel = (GameObject)Field(pause, "pausePanel");
+            var home = (Button)Field(pause, "homeButton");
+            home.transform.parent.Find("設定按鈕").GetComponent<Button>().onClick.Invoke();
+            yield return WaitForSceneLoader();
+            pausePanel.transform.Find("設定頁/返回標題介面").GetComponent<Button>().onClick.Invoke();
+            yield return WaitForSceneLoader();
+            Assert.AreEqual("LoginScene", SceneManager.GetActiveScene().name);
+            Assert.AreEqual(1f, Time.timeScale);
+            Assert.IsFalse((bool)TypeOf("CognitiveGamePauseMenu").GetProperty("IsGamePaused").GetValue(null));
+        }
+
+        private static IEnumerator WaitForSceneLoader()
+        {
+            var busy = TypeOf("LTC.Mobile.LTCSceneLoader").GetProperty("IsBusy");
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while ((bool)busy.GetValue(null) && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            Assert.IsFalse((bool)busy.GetValue(null), "The scene loader did not finish.");
+        }
+
+        [UnityTest]
         public IEnumerator DisabledTutorialsStartAllGames() { yield return CheckGames(false); }
 
         [UnityTest]

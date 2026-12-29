@@ -40,7 +40,7 @@ namespace LTC.Mobile
             Application.targetFrameRate = 60;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
 
-#if UNITY_ANDROID || UNITY_IOS
+#if UNITY_IOS
             Screen.orientation = ScreenOrientation.AutoRotation;
             Screen.autorotateToLandscapeLeft = true;
             Screen.autorotateToLandscapeRight = true;

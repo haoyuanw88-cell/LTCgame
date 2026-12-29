@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6edda">
+  <title>數字排序｜LTCgame</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <main class="game" aria-labelledby="title">
+    <header class="heading">
+      <span class="brand">LTCgame</span>
+      <h1 id="title">數字排序</h1>
+    </header>
+
+    <div class="panel">
+      <section id="intro" class="screen" aria-label="玩法">
+        <div class="example" aria-hidden="true">
+          <span class="tile tile--blue">2</span>
+          <span class="tile tile--yellow">5</span>
+          <span class="tile tile--teal">8</span>
+        </div>
+        <h2>從小到大點數字</h2>
+        <p>依照順序點完所有數字，就會進入下一關。看看 60 秒內能拿幾分！</p>
+        <button type="button" class="action" id="start">開始遊戲</button>
+      </section>
+
+      <section id="play" aria-label="遊戲" hidden>
+        <dl class="stats">
+          <div><dt>剩餘時間</dt><dd id="time">60 秒</dd></div>
+          <div><dt>分數</dt><dd id="score">0</dd></div>
+          <div><dt>關卡</dt><dd id="round">1</dd></div>
+        </dl>
+        <progress id="clock" max="60" value="60" aria-label="剩餘時間"></progress>
+        <p id="feedback" class="feedback" role="status" tabindex="-1">從小到大點數字</p>
+        <div id="board" class="board" aria-label="數字牌"></div>
+      </section>
+
+      <section id="end" class="screen" aria-labelledby="end-title" hidden>
+        <h2 id="end-title" tabindex="-1">時間到！</h2>
+        <p class="final-score"><strong id="total">0</strong> 分</p>
+        <p id="summary"></p>
+        <button type="button" class="action" id="replay">再玩一次</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

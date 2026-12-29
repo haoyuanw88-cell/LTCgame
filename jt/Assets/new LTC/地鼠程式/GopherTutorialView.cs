@@ -34,7 +34,11 @@ public static class GopherTutorialView
         Picture(card, "Bomb Example", "GopherTutorialBomb", .515f, .27f, .955f, .84f);
         Mark(card, "Green Check", true, new Color(.16f, .58f, .26f), .21f, .13f, .32f, .26f);
         Mark(card, "Red Cross", false, new Color(.82f, .18f, .16f), .68f, .13f, .79f, .26f);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        Label(card, "Normal Caption", "點擊地鼠", 32, .05f, .035f, .48f, .13f);
+#else
         Label(card, "Normal Caption", "抓住地鼠", 32, .05f, .035f, .48f, .13f);
+#endif
         Label(card, "Bomb Caption", "避開炸彈", 32, .52f, .035f, .95f, .13f);
 
         var button = Panel(card, "Close Tutorial", new Color(.88f, .32f, .26f), .02f, .875f, .075f, .975f);
