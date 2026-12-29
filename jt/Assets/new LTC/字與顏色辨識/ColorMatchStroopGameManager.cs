@@ -419,11 +419,17 @@ private void BindResultReturnButton()
             assessmentSessionId,
             CognitiveDomain.AttentionInhibitoryControl,
             interference * 1000f,
-            1f);
+            1f, score);
 
         if (resultPanel != null)
         {
-            resultPanel.SetActive(true);
+            resultPanel.SetActive(false);
+            MeadowUI.Result(0,$"{score} 分　金幣 +{earnedCoins}",cognitiveResult,0,
+            $"答對　{correctCount} 題|選對相同或不同的次數。", $"答錯　{wrongCount} 題|選錯的次數，請和速度一起看。",
+            "正確率　"+(correctCount+wrongCount>0?(100f*correctCount/(correctCount+wrongCount)).ToString("0.#")+"%":"—")+"|答對題數除以所有已回答題數，不含漏答。",
+            "相同題平均　"+(matchReactionTimes.Count>0?matchAvg.ToString("F2")+" 秒":"—")+"|相同題從出題到點選的平均時間，包含錯答。",
+            "不同題平均　"+(mismatchReactionTimes.Count>0?mismatchAvg.ToString("F2")+" 秒":"—")+"|不同題從出題到點選的平均時間，包含錯答。",
+            "平均時間差　"+(matchReactionTimes.Count*mismatchReactionTimes.Count>0?interference.ToString("F2")+" 秒":"—")+"|不同題平均減相同題平均，正數表示不同題較慢。研究指標另採正確作答中位數差。");
         }
 
         if (resultTitleText != null) resultTitleText.text = "本次測驗完成";

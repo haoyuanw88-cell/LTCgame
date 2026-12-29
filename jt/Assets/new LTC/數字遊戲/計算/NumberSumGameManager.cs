@@ -171,6 +171,8 @@ private void BindResultReturnButton()
 
     void SpawnRound()
     {
+        // Restore pooled button colours before caching the next round's originals.
+        ResetSelection();
         HideAllButtons();
 
         activeButtons.Clear();
@@ -403,9 +405,10 @@ private void BindResultReturnButton()
         TMP_Text label = button.GetComponentInChildren<TMP_Text>();
         if (label != null)
         {
-            label.color = Color.white;
-            label.outlineColor = selected ? new Color32(115, 55, 18, 255) : new Color32(32, 51, 65, 255);
-            label.outlineWidth = 0.22f;
+            bool lightFace = selected && selectedButtonSprite != null;
+            label.color = lightFace ? new Color32(65, 34, 13, 255) : new Color32(255,255,255,255);
+            label.outlineColor = new Color32(32, 51, 65, 255);
+            label.outlineWidth = lightFace ? 0f : 0.22f;
         }
     }
 
@@ -594,11 +597,13 @@ private void BindResultReturnButton()
             assessmentSessionId,
             CognitiveDomain.ExecutiveFunctionNumericalReasoning,
             0f,
-            maxButtonCount);
+            maxButtonCount, score);
 
         if (resultPanel != null)
         {
-            resultPanel.SetActive(true);
+            resultPanel.SetActive(false);
+            MeadowUI.Result(2,$"{score} 分　金幣 +{earnedCoins}",cognitiveResult,0,
+            $"完成　{completedRoundCount} 關|選取的數字加總剛好等於目標。",$"超過目標　{wrongClickCount} 次|加總超過指定數字的次數。","最少步數達成率　"+(completedRoundCount>0?cognitiveResult.primaryOutcome.ToString("0.#")+"%":"—")+"|在完成的回合中，用最少操作且沒有額外錯誤的比例。");
         }
 
         if (resultTitleText != null) resultTitleText.text = "本次測驗完成";

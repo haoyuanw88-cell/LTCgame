@@ -24,7 +24,7 @@ public sealed partial class LTCMainPageTheme {
     Transform SocialPiece(Transform parent,string asset,float x,float y,float xx,float yy,UnityEngine.Events.UnityAction click=null){
         var go=new GameObject(asset,typeof(RectTransform),typeof(RawImage));go.transform.SetParent(parent,false);Place(go.transform,x,y,xx,yy);
         var image=go.GetComponent<RawImage>();image.texture=Resources.Load<Texture2D>("SocialArt/"+asset);image.raycastTarget=click!=null;
-        if(click!=null){var button=go.AddComponent<Button>();button.targetGraphic=image;button.onClick.AddListener(click);}return go.transform;
+        if(click!=null){var button=go.AddComponent<Button>();button.targetGraphic=image;button.transition=Selectable.Transition.None;button.onClick.AddListener(click);}return go.transform;
     }
     void OpenFriends(Transform profile,Transform body){
         if(profile.Find("FriendOverlay"))return;
@@ -45,8 +45,8 @@ public sealed partial class LTCMainPageTheme {
             for(int i=page*2;i<entries.Length && i<page*2+2;i++){
                 var f=entries[i];float top=1-(i%2)*.51f;
                 var row=SocialPiece(rows,"SocialRowClean",0,top-.49f,1,top);
-                var stamp=Panel(row,"頭像郵票",f.Status=="friend"?sage:blue,.026f,.12f,.174f,.88f);
-                stamp.gameObject.AddComponent<Mask>().showMaskGraphic=true;
+                var stamp=MeadowUI.AvatarFrame(row);
+                
                 var portrait=Panel(stamp,"寵物肖像",Color.clear,.04f,.02f,.96f,.98f);
                 Portrait(portrait,string.IsNullOrEmpty(f.Avatar)?"cat":f.Avatar);
                 void Card(){if(box.Find("PlayerCard"))return;var card=FriendSurface("PlayerCard",box,"PlayerCard",cream,.08f,.10f,.92f,.90f);card.GetComponent<Image>().raycastTarget=true;
@@ -87,7 +87,12 @@ public sealed partial class LTCMainPageTheme {
                     FriendButton(card,"返回",.73f,.78f,.94f,.95f,()=>Destroy(card.gameObject));}
                 var label=Label(row,"Player",f.Name,26,.02f,0,.43f,1);label.richText=false;label.raycastTarget=true;var open=label.gameObject.AddComponent<Button>();open.targetGraphic=label;open.onClick.AddListener(Card);
                 void Act(string action){Request("action",JsonUtility.ToJson(new FriendCommand{ID=f.ID,Action=action}),_=>Load());}
-                SocialPiece(row,"FriendView",f.Status=="friend"?.66f:.46f,.20f,f.Status=="friend"?.96f:.65f,.80f,Card);
+                SocialPiece(row,"FriendView",.46f,.20f,f.Status=="friend"?.70f:.65f,.80f,Card);
+                if(f.Status=="friend")FriendButton(row,"拜訪花園",.71f,.20f,.97f,.80f,()=>{
+                   if(mode!=0){Request("?name=",null,s=>{var all=JsonUtility.FromJson<FriendList>(s).Players.Where(v=>v.Status=="friend").ToArray();int pos=System.Array.FindIndex(all,v=>v.ID==f.ID);if(pos>=0)MeadowUI.Garden(all.Select(v=>v.ID).ToArray(),all.Select(v=>v.Name).ToArray(),pos);});return;}
+                   var friends=entries.Where(v=>v.Status=="friend").ToArray();
+                   MeadowUI.Garden(friends.Select(v=>v.ID).ToArray(),friends.Select(v=>v.Name).ToArray(),System.Array.IndexOf(friends,f));
+                });
                 if(f.Status=="received")FriendButton(row,"接受",.64f,.06f,.78f,.94f,()=>Act("accept"));
                 Place(label.transform,.20f,.49f,.45f,.92f);label.fontSize=38;Label(row,"ID",f.ID,27,.20f,.12f,.45f,.49f);label.fontStyle=FontStyles.Bold;label.overflowMode=TextOverflowModes.Ellipsis;
                 if(f.Status=="blocked")Label(row,"Blocked","已封鎖",26,.78f,.16f,.99f,.84f);
@@ -100,19 +105,23 @@ public sealed partial class LTCMainPageTheme {
         FriendButton(box,"邀請",.80f,.53f,.95f,.645f,()=>{mode=1;input.text="";Load();});
         FriendButton(box,"上一頁",.60f,.02f,.76f,.13f,()=>{if(page>0){page--;Draw();}});
         FriendButton(box,"下一頁",.78f,.02f,.94f,.13f,()=>{if((page+1)*2<entries.Length){page++;Draw();}});
+        Transform board=null;
         void Mode(int value){mode=value;page=0;version++;entries=new FriendRow[0];input.text="";bool search=value==2;input.gameObject.SetActive(search);box.Find("搜尋").gameObject.SetActive(search);box.Find("邀請").gameObject.SetActive(search);
-            foreach(var key in new[]{"我的好友","搜尋玩家"}){
-                var tab=box.Find(key);bool selected=(key=="搜尋玩家")==search;
+            if(board){board.gameObject.SetActive(false);Destroy(board.gameObject);}rows.gameObject.SetActive(value!=3);status.gameObject.SetActive(value!=3);
+            foreach(var key in new[]{"我的好友","好友排行","搜尋玩家"}){
+                var tab=box.Find(key);bool selected=key==(search?"搜尋玩家":value==3?"好友排行":"我的好友");
                 tab.GetComponent<RawImage>().texture=Resources.Load<Texture2D>("SocialArt/"+(selected?"SocialTabActive":"SocialTabIdle"));
                 var caption=tab.Find("Text").GetComponent<TMP_Text>();caption.color=selected?Color.white:ink;caption.fontStyle=FontStyles.Bold;
             }
-            Place(rows,.254f,.17f,.973f,search?.52f:.65f);Draw();if(search)status.text="輸入姓名或玩家 ID";else Load();}
-        SocialPiece(box,"SocialBack",.007f,.844f,.188f,.981f,()=>Destroy(box.gameObject));
+            Place(rows,.254f,.17f,.973f,search?.52f:.65f);Draw();if(value==3){board=MeadowUI.Ranking(box);return;}if(search)status.text="輸入姓名或玩家 ID";else Load();}
+        MeadowUI.Back(box,()=>Destroy(box.gameObject));
         void ArtTab(string title,float x,float xx,int value){
             var tab=SocialPiece(box,"SocialTabIdle",x,.671f,xx,.794f,()=>Mode(value));tab.name=title;
             var text=Label(tab,"Text",title,39,.16f,.03f,.98f,.94f);text.alignment=TextAlignmentOptions.Center;
         }
-        ArtTab("我的好友",.254f,.487f,0);ArtTab("搜尋玩家",.487f,.72f,2);Mode(0);
+        ArtTab("我的好友",.254f,.487f,0);
+        ArtTab("好友排行",.487f,.72f,3);
+        ArtTab("搜尋玩家",.72f,.953f,2);Mode(0);
     }
     [System.Serializable] class FriendPoint{public string date;public float score;}
     [System.Serializable] class FriendTrendResult{public string Start,End;public FriendPoint[] Points;}
