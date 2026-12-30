@@ -29,8 +29,18 @@ public sealed class PetCollectionBook : MonoBehaviour
     PetBookFoldGraphic frontFace, reversePaper, reverseFace, creaseOutline;
     Sprite roundedCard;
 
+    public void AttachGarden(Transform host)
+    {
+        garden=host;
+        roundedFont=Resources.Load<TMP_FontAsset>("Shop/KAIU_Dynamic");
+        BuildModal();
+        EnsureCatalog();
+        LTCPetCollectionService.Changed += RefreshOwnership;
+    }
     void Start()
     {
+        if(overlay)return;
+        if(MeadowUI.VisitData!=null){enabled=false;return;}
         garden = GameObject.Find("Pet Garden UI")?.transform;
         if (!garden) return;
         var management = garden.Find("Pet Management Button")?.GetComponent<Button>();

@@ -72,7 +72,7 @@ public sealed class GardenFurnitureController : MonoBehaviour
         canvas = GameObject.Find("Pet Garden UI")?.transform;
         if (!canvas) { Debug.LogError("Pet Garden UI unavailable"); return; }
         font = Resources.Load<TMP_FontAsset>("Shop/KAIU_Dynamic");
-        StyleNavigation();
+        if(MeadowUI.VisitData==null)StyleNavigation();
         cam = Camera.main;
         var drag = cam ? cam.GetComponent<PetGardenCameraDrag>() : null;
         if (!drag || !drag.BackgroundRenderer) { Debug.LogError("Garden grass bounds unavailable"); return; }
@@ -86,6 +86,16 @@ public sealed class GardenFurnitureController : MonoBehaviour
         {fallback=ScriptableObject.CreateInstance<GardenFurnitureDefinition>();fallback.itemCode="G_BALL";fallback.displayName="快樂球";fallback.icon=ball;catalogue.Add(fallback);}
         world = new GameObject("Saved garden furniture");
         world.transform.SetParent(transform);
+        if(MeadowUI.VisitData!=null){
+            foreach(var item in MeadowUI.VisitData.Placements??new CloudPlacement[0]){
+                item.id="Visit-"+placements.Count;
+                placements.Add(item);
+            }
+            Render();
+            MeadowUI.VisitControls(canvas);
+            enabled=false;
+            return;
+        }
         BuildControls(); BuildGrid();
         identity = PlayerIdentityService.Current;
         identity.IdentityChanged += IdentityChanged;

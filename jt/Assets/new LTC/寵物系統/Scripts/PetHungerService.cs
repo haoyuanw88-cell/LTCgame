@@ -61,7 +61,9 @@ public static class PetHungerService
         Cloud[petId] = new CloudHunger { food = Math.Max(0, Math.Min(FullSeconds, food)), savedAt = savedAt };
     }
 
-    public static IEnumerator FeedCloud(string petId, Action<bool, string> completed)
+    public static IEnumerator FeedCloud(string petId, Action<bool, string> completed) => FeedCloud(petId, completed, null);
+
+    public static IEnumerator FeedCloud(string petId, Action<bool, string> completed, string preferred)
     {
         if (!PlayerIdentityService.Current.IsReady)
         {
@@ -73,7 +75,7 @@ public static class PetHungerService
         }
         string[] ids = { "F_APPLE", "F_BANANA", "F_PINE" };
         string food = null;
-        foreach (string id in ids) if (InventoryData.GetItemCount(id) > 0) { food = id; break; }
+        foreach (string id in ids) if ((preferred == null || preferred == id) && InventoryData.GetItemCount(id) > 0) { food = id; break; }
         if (food == null) { completed?.Invoke(false, "背包沒有點心，請先到商店購買"); yield break; }
         CloudPetFeedResult result = null; string error = null;
         yield return CloudSaveClient.FeedPet(LTCPetCollectionService.CreateOperationId(),

@@ -134,7 +134,7 @@ public sealed class PetWander : MonoBehaviour
                 (min + max + 1f) * .5f / ppu - frames[0].bounds.extents.y, 0f),
                 new Vector3((maxX - minX + 1f) / ppu, visibleHeight, .01f));
         }
-        PetHungerService.RemainingSeconds(PetId);
+        if(MeadowUI.VisitData==null)PetHungerService.RemainingSeconds(PetId);
         SetupIdleVisual();
         StartPause(false);
     }

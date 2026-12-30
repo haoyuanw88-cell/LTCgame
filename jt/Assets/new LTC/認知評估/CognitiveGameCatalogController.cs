@@ -859,6 +859,7 @@ private void BuildStatisticsPage(Transform parent)
             ChartSelection.Executive);
         LTCWarmUi.StyleCatalog(root, OpenOnboarding);
         RefreshUserData();
+        if (MeadowUI.Returning) return;
         if (ShouldShowOnboarding()) OpenOnboarding();
         else if (!HasClaimedDailyLoginToday()) OpenDailyLoginPopup();
     }

@@ -19,7 +19,7 @@ public class goGameScene : MonoBehaviour
 
 public void GoToPetGarden()
     {
-        LTC.Mobile.LTCSceneLoader.LoadScene("PetGarden");
+        MeadowUI.MyGarden();
     }
 
     public void GoToMb()

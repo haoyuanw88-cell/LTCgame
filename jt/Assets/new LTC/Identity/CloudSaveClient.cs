@@ -89,6 +89,7 @@ public static class CloudSaveClient
             if (request.result != UnityWebRequest.Result.Success)
             {
                 string message = request.responseCode == 400 ? "寵物資料或庫存不符合操作條件" : "雲端寵物存檔失敗，請確認網路";
+                if(path=="/api/v1/pets/feed") message=FeedError(request.responseCode,request.downloadHandler.text);
                 completed?.Invoke(null, message); yield break;
             }
             T result = null;
@@ -96,6 +97,17 @@ public static class CloudSaveClient
             catch (Exception) { }
             completed?.Invoke(result, result == null ? "雲端資料格式錯誤" : null);
         }
+    }
+    public static string FeedError(long code,string body)
+    {
+        if(code==401||code==403)return "登入已失效，請重新登入";
+        if(code!=400)return "餵食結果未確認，請先重新同步";
+        string text=body??"";
+        if(text.Contains("pet is already full"))return "寵物已吃飽了";
+        if(text.Contains("food is not owned"))return "這份點心已用完，正在更新庫存";
+        if(text.Contains("pet is not owned"))return "正在重新確認寵物所屬帳號";
+        if(text.Contains("operationId"))return "餵食編號無效，請同步後再試";
+        return "伺服器拒絕餵食，正在更新資料";
     }
 }
 
