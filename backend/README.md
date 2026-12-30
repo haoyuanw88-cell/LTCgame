@@ -1,6 +1,6 @@
 # LTC Cognitive API
 
-Unity 不直接連 PostgreSQL，而是透過此 API 登入、上傳評估與讀取趨勢。資料庫採 9 張必要實體表；登入工作階段改為 1 天效期的簽章 Token，不另建 Session 表。
+Unity 不直接連 PostgreSQL，而是透過此 API 登入、上傳評估與讀取趨勢。登入簽章權杖預設一天到期。登出透過 PostgreSQL 保存撤銷權杖的雜湊，所有 API 實例立即拒絕該權杖。
 
 ## 啟動
 
@@ -9,14 +9,14 @@ dotnet ef database update --project backend/LtcCognitive.Api/LtcCognitive.Api.cs
 dotnet run --project backend/LtcCognitive.Api/LtcCognitive.Api.csproj --urls http://127.0.0.1:5077
 ```
 
-連線字串與簽章金鑰存於 .NET User Secrets，不放入 Git。
+連線字串與簽章金鑰存於 .NET User Secrets，不放入 Git。更新 API 前須執行資料庫遷移，建立權杖撤銷表。
 
 ## API
 
 - `GET /health`：後端與資料庫健康檢查。
 - `POST /api/v2/auth/guest`：以安裝識別碼登入；日後可將 provider 改接 Google。
 - `GET /api/v2/auth/me`：讀取目前登入玩家。
-- `POST /api/v2/auth/logout`：本機登出；Token 最長 1 天後失效。
+- `POST /api/v2/auth/logout`：撤銷目前的 Bearer 權杖。有效權杖的重複登出仍回傳 204。
 - `POST /api/v1/assessments`：上傳一場遊戲評估。
 - `GET /api/v1/assessments/mine/history`：目前玩家的評估歷史。
 - `GET /api/v1/assessments/mine/trends?days=30`：目前玩家的認知趨勢。

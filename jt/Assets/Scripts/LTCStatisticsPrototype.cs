@@ -166,6 +166,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
     {
         if(pages==null || pages.Length!=3 || !pages[2]) return;
         Bind(); SelectTab(selectedTab);
+        if(Application.isPlaying) InstallRadar();
         if(Application.isPlaying){identity=LTC.Identity.PlayerIdentityService.Current;identity.IdentityChanged+=IdentityChanged;RequestCloud();}
         var oldNav=transform.parent.Find("底部導覽");
         if(oldNav){oldNavigation=oldNav.GetComponent<CanvasGroup>();if(!oldNavigation)oldNavigation=oldNav.gameObject.AddComponent<CanvasGroup>();savedAlpha=oldNavigation.alpha;savedInteractable=oldNavigation.interactable;savedRaycasts=oldNavigation.blocksRaycasts;oldNavigation.alpha=0;oldNavigation.interactable=false;oldNavigation.blocksRaycasts=false;}
@@ -182,6 +183,99 @@ public class LTCStatisticsPrototype : MonoBehaviour
         var canvas=UnityEngine.Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include).FirstOrDefault(c=>c.name=="LTC Player ID Canvas");
         if(canvas){idCanvas=canvas.gameObject;idWasActive=idCanvas.activeSelf;idCanvas.SetActive(idWasActive);}
     }
+    void InstallRadar()
+    {
+        var root=transform.Find("StatisticsPrototype");
+        if(!root || root.Find("RadarButton")) return;
+        root.Find("TopRight")?.gameObject.SetActive(false);
+        ButtonAt(root,"RadarButton","能力雷達圖",.745f,.883f,.95f,.984f,new Color32(202,224,169,255))
+            .onClick.AddListener(OpenRadar);
+    }
+
+    void OpenRadar()
+    {
+        if(history) return;
+        var player=CognitiveAssessmentService.CurrentUserId;
+        var valid=CognitiveAssessmentService.GetStatisticsHistory().Where(s=>
+            s.anonymousUserId==player && !string.IsNullOrWhiteSpace(s.sessionId) &&
+            GameIds.Contains(s.gameId) && CognitiveScoring.IsCurrentTrendEligible(s) &&
+            s.result.dataQualityPassed && s.result.performanceScore>=0 && s.result.performanceScore<=100);
+        var profile=CognitiveScoring.BuildProfile(player,valid.ToList());
+        var axes=new[]{CognitiveDomain.AttentionInhibitoryControl,CognitiveDomain.ProcessingSpeedVisualSearch,
+            CognitiveDomain.ExecutiveFunctionNumericalReasoning,CognitiveDomain.WorkingMemory,
+            CognitiveDomain.VisuospatialAbility,CognitiveDomain.Language};
+        var names=new[]{"注意與抑制","速度與搜尋","執行與數理","工作記憶","視覺空間","語言判斷"};
+        var scores=axes.Select(axis=>profile.domains.Find(d=>d.domain==axis)).ToArray();
+        history=Panel(transform.Find("StatisticsPrototype"),"Radar",new Color(0,0,0,.35f),0,0,1,1);
+        history.GetComponent<Image>().sprite=null;
+        var paper=Panel(history,"Paper",cream,.02f,.025f,.98f,.975f);
+        ButtonAt(paper,"Back","‹ 返回",.025f,.86f,.17f,.97f,colors[0])
+            .onClick.AddListener(()=>Destroy(paper.parent.gameObject));
+        TMP_Text Center(Transform parent,string key,string value,float size,float x,float y,float w,float h)
+        {
+            var label=Label(parent,key,value,size,x-w/2,y-h/2,x+w/2,y+h/2,true);
+            label.alignment=TextAlignmentOptions.Center;
+            label.fontSizeMin=18;
+            label.enableAutoSizing=true;
+            return label;
+        }
+        Center(paper,"Title","我的能力雷達圖",46,.5f,.915f,.55f,.10f);
+        var graph=new GameObject("Chart",typeof(RectTransform),typeof(CanvasRenderer));
+        graph.transform.SetParent(paper,false);
+        Rect((RectTransform)graph.transform,.09f,.215f,.41f,.784f);
+        var radar=graph.AddComponent<LTCRadarGraphic>();
+        radar.raycastTarget=false;
+        var chips=new Image[axes.Length];
+        var labels=new TMP_Text[axes.Length];
+        for(int i=0;i<axes.Length;i++)
+        {
+            Vector2 dir=LTCRadarGraphic.Direction(i);
+            float x=.255f+dir.x*.183f,y=.50f+dir.y*(i%3==0 ? .342f : .38f);
+            Center(paper,"Axis"+i,names[i],31,x,y+.031f,.15f,.06f);
+            var chip=Panel(paper,"Score"+i,Color.white,
+                x-.071f,y-.057f,x+.071f,y+.006f);
+            chips[i]=chip.GetComponent<Image>();
+            labels[i]=Center(chip,"Value","",28,.5f,.5f,.94f,.94f);
+        }
+        var card=Panel(paper,"Summary",new Color(1f,.91f,.76f),.515f,.51f,.955f,.805f);
+        Center(card,"Heading","遊戲綜合評分",36,.5f,.79f,.94f,.25f);
+        var total=Center(card,"Total","",62,.5f,.48f,.94f,.35f);
+        var coverage=Center(card,"Coverage","",30,.5f,.17f,.96f,.24f);
+        Center(paper,"Scope","金色標記表示你的分數\n中心 0 分，每圈 25 分，外框 100 分",31,.735f,.41f,.45f,.16f);
+        var hint=Center(paper,"Hint","",29,.735f,.22f,.45f,.15f);
+        Center(paper,"Note","遊戲表現不代表醫療診斷",28,.50f,.06f,.75f,.07f);
+        void Display(CognitiveDomainScore[] data,string source)
+        {
+            radar.SetValues(data.Select(s=>s==null ? float.NaN : s.score/100f).ToArray());
+            for(int i=0;i<data.Length;i++)
+            {
+                var s=data[i];
+                chips[i].color=s==null ? new Color(.91f,.87f,.79f) : new Color(.83f,.91f,.72f);
+                labels[i].text=s==null ? "—" : $"{s.score:0.#} 分 · {s.contributingSessions} 場";
+            }
+            int count=data.Count(s=>s!=null);
+            total.text=(count==6 ? Math.Round(data.Average(s=>(decimal)s.score)*10,MidpointRounding.AwayFromZero).ToString() : "—")+" / 1000 分";
+            coverage.text=count==6 ? "六項平均 × 10" : $"已有 {count} / 6 項紀錄，集滿後顯示總分";
+            hint.text=source+"\n每項最近 5 場有效成績平均，無紀錄顯示「—」";
+        }
+        var retry=ButtonAt(paper,"Reload","重新整理",.82f,.86f,.975f,.97f,colors[0]);
+        void Reload()
+        {
+            retry.interactable=false;
+            Display(scores,"本機紀錄｜正在讀取雲端…");
+            StartCoroutine(LTCStatisticsCloud.FetchRadar(GameIds,()=>paper && paper.parent==history,(remote,error)=>{
+                if(!paper || paper.parent!=history) return;
+                retry.interactable=true;
+                if(remote==null || remote.domains.Count==0)
+                    Display(scores,"本機紀錄｜"+(error??"雲端尚無有效成績"));
+                else
+                    Display(axes.Select(axis=>remote.domains.Find(d=>d.domain==axis)).ToArray(),"雲端紀錄｜同一帳號已同步的場次");
+            }));
+        }
+        retry.onClick.AddListener(Reload);
+        Reload();
+    }
+
     void OnDisable()
     {
         if(history)Destroy(history.gameObject);
@@ -317,7 +411,11 @@ public class LTCStatisticsPrototype : MonoBehaviour
             using(var req=UnityEngine.Networking.UnityWebRequest.Get(url)){req.timeout=15;req.SetRequestHeader("Authorization","Bearer "+token);yield return req.SendWebRequest();
                 if(!view)yield break;if(!account.IsReady||account.AccessToken!=token){Destroy(view.parent.gameObject);yield break;}
                 if(req.result!=UnityEngine.Networking.UnityWebRequest.Result.Success){info.text="紀錄未能載入，請返回後重試";yield break;}
-                var data=JsonUtility.FromJson<HistoryPage>(req.downloadHandler.text);var rows=(data.Rows??new HistoryRow[0]).Where(r=>r!=null&&r.Valid&&r.Score>=0&&r.Score<=100).ToArray();info.text=rows.Length==0?"尚無這款遊戲的有效成績":"第 "+(page+1)+" 頁　｜　每列是一場遊戲";
+                HistoryPage data;
+                try { data=Newtonsoft.Json.JsonConvert.DeserializeObject<HistoryPage>(req.downloadHandler.text); }
+                catch(Newtonsoft.Json.JsonException){data=null;}
+                if(data?.Rows==null){info.text="紀錄格式不符，請返回後重試";yield break;}
+                var rows=data.Rows.Where(r=>r!=null&&r.Valid&&r.Score>=0&&r.Score<=100&&!string.IsNullOrEmpty(r.Date)).ToArray();
                 var count=cloud?.games?.FirstOrDefault(g=>g.gameCode==LTCStatisticsCloud.Codes[game]);
                 info.text=Titles[game]+"　｜　"+(rows.Length==0?"尚無有效紀錄":(count!=null?"有效紀錄 "+count.completed+" 場　｜　":"")+"第 "+(page+1)+" 頁");
                 for(int i=0;i<Mathf.Min(4,rows.Length);i++){bands[i].gameObject.SetActive(true);var r=rows[i];lines[i,0].text=r.Date.Replace("-","/");lines[i,1].text=Mathf.RoundToInt(r.Duration/1000f)+" 秒";lines[i,2].text=r.Score.ToString("0.#")+" 分";}

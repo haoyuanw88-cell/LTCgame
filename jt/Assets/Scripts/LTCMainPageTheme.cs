@@ -124,6 +124,8 @@ public sealed partial class LTCMainPageTheme : MonoBehaviour
         foreach(var text in b.GetComponentsInChildren<TMP_Text>(true)){text.font=font;text.color=ink;}
     }
     void RefreshIdentity(){if(playerId)playerId.text=identity!=null&&identity.IsReady?identity.PlayerCode:"尚未登入";
+        var friendOverlay=profile?profile.Find("FriendOverlay"):null;
+        if(friendOverlay){friendOverlay.gameObject.SetActive(false);Destroy(friendOverlay.gameObject);}
         int revision=++avatarRevision;string owner=identity!=null&&identity.IsReady?identity.PlayerCode:null;
         string cached=owner==null?"cat":PlayerPrefs.GetString("LTC.Avatar."+owner,"cat");ShowAvatar(cached);
         if(owner!=null)StartCoroutine(FriendHttp("avatar",null,(s,ok)=>{if(!ok||revision!=avatarRevision)return;var a=JsonUtility.FromJson<AvatarData>(s);

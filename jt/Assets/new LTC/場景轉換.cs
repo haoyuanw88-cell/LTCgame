@@ -16,6 +16,8 @@ public class SceneManagerScript : MonoBehaviour
     // 這個方法要給「開始遊戲」按鈕呼叫
     public void StartGame()
     {
+        if (LTC.Identity.PlayerIdentityService.Current is LTC.Identity.PlayerIdentityService identity)
+            identity.ContinueAsGuest();
         // 確保引號內的名稱跟你在 Build Settings 看到的一模一樣
         SceneManager.LoadScene("GameScene");
     }

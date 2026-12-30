@@ -21,7 +21,7 @@ namespace LTCCognitiveAssessment
         {
             Directory.CreateDirectory(rootPath);
             string fileName = Sanitize(session.anonymousUserId) + "_" + session.startedAtUnixMs + "_" + session.sessionId + ".json";
-            File.WriteAllText(Path.Combine(rootPath, fileName), JsonUtility.ToJson(session, true));
+            WindowsProtectedFile.WriteText(Path.Combine(rootPath, fileName), JsonUtility.ToJson(session, true));
         }
 
         public List<CognitiveAssessmentSession> LoadRecent(string userId, int limit)
@@ -33,7 +33,7 @@ namespace LTCCognitiveAssessment
             {
                 try
                 {
-                    var session = JsonUtility.FromJson<CognitiveAssessmentSession>(File.ReadAllText(path));
+                    var session = JsonUtility.FromJson<CognitiveAssessmentSession>(WindowsProtectedFile.ReadText(path, true));
                     if (session != null) result.Add(session);
                 }
                 catch (Exception exception)
@@ -197,10 +197,17 @@ namespace LTCCognitiveAssessment
             if (!string.Equals(taskVersion, protocol.TaskVersion, StringComparison.Ordinal))
                 Debug.LogWarning($"{gameId} 的任務版本 {taskVersion} 與評估協定 {protocol.TaskVersion} 不一致，本次只保存為描述性資料。");
 
+            string ownerKey = ResolveUserId(anonymousUserId);
+            var identity = Application.isPlaying ? PlayerIdentityService.Current : null;
+            bool hasLocalOwner = identity != null && ownerKey == identity.StableLocalPlayerKey;
+            bool hasCloudOwner = hasLocalOwner && identity.IsReady;
             ActiveSessions[id] = new CognitiveAssessmentSession
             {
                 sessionId = id,
-                anonymousUserId = ResolveUserId(anonymousUserId),
+                anonymousUserId = ownerKey,
+                uploadOwnerPlayerId = hasCloudOwner ? identity.PlayerId : null,
+                uploadApiBaseUrl = hasCloudOwner ? identity.SessionApiBaseUrl
+                    : hasLocalOwner ? PlayerIdentityService.ConfiguredApiBaseUrl : null,
                 gameId = gameId,
                 taskVersion = taskVersion,
                 protocolId = protocol.ProtocolId,
@@ -276,7 +283,7 @@ namespace LTCCognitiveAssessment
                 session.result.metrics.Add(new CognitiveMetric { key="play_level",value=level,unit="level" });
             }
             repository.Save(session);
-            LTCProgressionService.RecordCompletedGame(session);
+            if (session.anonymousUserId == ResolveUserId(null)) LTCProgressionService.RecordCompletedGame(session);
             CognitiveApiUploader.Enqueue(session);
             ActiveSessions.Remove(id);
             return session.result;
