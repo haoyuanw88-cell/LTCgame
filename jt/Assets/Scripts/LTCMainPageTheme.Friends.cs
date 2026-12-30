@@ -3,6 +3,13 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 public sealed partial class LTCMainPageTheme {
+    System.Collections.IEnumerator ReturnToFriends(){
+        yield return null;
+        MeadowUI.Returning=false;
+        games.gameObject.SetActive(false);
+        profile.gameObject.SetActive(true);
+        OpenFriends(profile,profile.Find("個人資料內容"));
+    }
     Transform FriendSurface(string asset,Transform parent,string key,Color color,float x,float y,float xx,float yy){
         var prefab=Resources.Load<GameObject>("Social/"+asset);
         if(prefab){var instance=Instantiate(prefab,parent,false);instance.name=key;if(!instance.GetComponent<Image>())instance.AddComponent<Image>();}

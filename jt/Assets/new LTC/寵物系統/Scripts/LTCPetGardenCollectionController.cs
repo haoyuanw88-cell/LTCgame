@@ -44,7 +44,7 @@ public sealed class LTCPetGardenCollectionController : MonoBehaviour
             DisablePetPhysics(legacyPet.gameObject);
         }
 
-        LTCPetCollectionService.Changed += RebuildGarden;
+        if(MeadowUI.VisitData==null)LTCPetCollectionService.Changed += RebuildGarden;
         RebuildGarden();
     }
 
@@ -52,7 +52,14 @@ public sealed class LTCPetGardenCollectionController : MonoBehaviour
 
     void RebuildGarden()
     {
-        IReadOnlyList<LTCPetDefinition> owned = LTCPetCollectionService.GetOwnedPets();
+        IReadOnlyList<LTCPetDefinition> owned;
+        if(MeadowUI.VisitData==null)owned=LTCPetCollectionService.GetOwnedPets();
+        else{
+            var list=new List<LTCPetDefinition>();
+            foreach(var pet in LTCPetCollectionService.AllPets)
+                if(System.Array.IndexOf(MeadowUI.VisitData.Pets,LTCPetCollectionService.ItemCode(pet.id))>=0)list.Add(pet);
+            owned=list;
+        }
         var ownedIds = new HashSet<string>();
         for (int i = 0; i < owned.Count; i++) ownedIds.Add(owned[i].id);
 

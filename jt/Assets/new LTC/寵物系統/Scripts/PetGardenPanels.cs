@@ -73,6 +73,7 @@ public sealed class PetGardenPanels : MonoBehaviour
 
     void Start()
     {
+        if(MeadowUI.VisitData!=null){enabled=false;return;}
         var ui = GameObject.Find("Pet Garden UI");
         if (ui == null) { Debug.LogError("Pet Garden UI was not found.", this); return; }
         canvas = ui.transform;

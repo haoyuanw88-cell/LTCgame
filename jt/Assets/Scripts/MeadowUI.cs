@@ -253,14 +253,14 @@ public class MeadowUI : MonoBehaviour {
  }
  [System.Serializable] class LocalQuery {public string model;public bool stream=false;public string prompt;}
  [System.Serializable] public class Row {public string ID,Name,Avatar; public int Score; public bool Mine;}
- [System.Serializable] public class Reply {public Row[] Players;public string[] Pets;}
+ [System.Serializable] public class Reply {public Row[] Players;public string[] Pets;public CloudPlacement[] Placements;}
  IEnumerator Fetch(string path,System.Action<Reply> done,Text status){
   var id=LTC.Identity.PlayerIdentityService.Current;if(!id.IsReady){status.text="登入後即可查看";yield break;}
   var token=id.AccessToken;
   using(var req=UnityWebRequest.Get(PlayerPrefs.GetString(LTC.Identity.PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").TrimEnd('/')+"/api/v1/friends/"+path)){
    req.SetRequestHeader("Authorization","Bearer "+token);req.timeout=12;yield return req.SendWebRequest();
    if(!status)yield break;
-   if(req.result!=UnityWebRequest.Result.Success||token!=LTC.Identity.PlayerIdentityService.Current.AccessToken){status.text="暫時無法取得資料";yield break;}
+   if(req.result!=UnityWebRequest.Result.Success||token!=LTC.Identity.PlayerIdentityService.Current.AccessToken){status.text=req.responseCode==403&&path.EndsWith("/garden")?"目前無法拜訪，請確認好友關係":"暫時無法取得資料";yield break;}
    status.text="";done(JsonUtility.FromJson<Reply>(req.downloadHandler.text));
   }
  }
@@ -307,40 +307,39 @@ public class MeadowUI : MonoBehaviour {
   void Change(int n){index=(index+n+6)%6;if(n!=0)level=1;prev.gameObject.SetActive(index>=4);next.gameObject.SetActive(index>=4);prev.interactable=level>1;title.text=Names[index]+(index>=4?" 第"+level+"關":"");if(area){area.gameObject.SetActive(false);Destroy(area.gameObject);}area=R(p,"Board",.04f,.20f,.92f,.80f);u.Board(area,index,index>=4?level:0);}
   B(p,"‹",.035f,.01f,.15f,.16f,()=>Change(-1));B(p,"›",.815f,.01f,.15f,.16f,()=>Change(1));Change(0);return p;
  }
+ public static Reply VisitData {get;private set;}
+ static string[] owners,labels;
+ static int visiting;
+ public static bool Returning;
+ [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+ static void ClearVisit(){VisitData=null;Returning=false;owners=labels=null;}
+ public static void MyGarden(){
+  ClearVisit();LTC.Mobile.LTCSceneLoader.LoadScene("WillowBank");
+ }
  public static void Garden(string[] ids,string[] names,int index){
-  var u=Open("Visit");var p=u.transform;Art(p,3,.21f,0,.58f,.24f);
-  string owner=(names[index]??"好友").Replace("\n"," ").Replace("\r"," ").Trim();
-  var chars=new System.Globalization.StringInfo(owner);
-  if(chars.LengthInTextElements>9)owner=chars.SubstringByTextElements(0,8)+"…";
-  var name=T(p,owner+"的花園",.34f,.083f,.32f,.096f,43);
-  name.resizeTextMinSize=22;
-  B(p,"‹ 返回好友",.01f,.02f,.22f,.12f,()=>Destroy(u.gameObject));
-  var nextFriend=B(p,"下一位好友 ›",.715f,.85f,.27f,.125f,()=>{Destroy(u.gameObject);Garden(ids,names,(index+1)%ids.Length);});
-  nextFriend.interactable=ids.Length>1;if(ids.Length==1)nextFriend.GetComponentInChildren<Text>().text="目前只有一位好友";
-  var notice=Box(p,.27f,.245f,.46f,.10f,cream);
-  var status=T(notice,"讀取中…",.04f,0,.92f,1,28);
-  var retry=B(p,"重試",.065f,.85f,.21f,.125f,()=>{Destroy(u.gameObject);Garden(ids,names,index);});
-
-  u.StartCoroutine(u.Fetch(UnityWebRequest.EscapeURL(ids[index])+"/garden",r=>{
-   var pets=LTCPetCollectionService.AllPets.Where(a=>(r.Pets??new string[0]).Any(c=>c.Trim().ToLowerInvariant()=="p_"+a.id.Replace("snow_ferret","snowferret"))).ToList();
-   if(pets.Count==0){status.text="花園裡還沒有寵物";return;}
-   retry.gameObject.SetActive(false);notice.gameObject.SetActive(false);
-   int cols=Mathf.Min(5,pets.Count),rows=Mathf.CeilToInt(pets.Count/(float)cols);
-   for(int i=0;i<pets.Count;i++){
-    var dog=pets[i];var t=R(p,dog.id,.1f+(i%cols)*.84f/cols,.34f+i/cols*.50f/rows,.84f/cols,.50f/rows);
-    var im=t.gameObject.AddComponent<Image>();im.sprite=LTCPetCollectionService.GetPreviewSprite(dog);im.preserveAspect=true;im.raycastTarget=false;
-    u.StartCoroutine(u.Walk(im,dog,i));
-   }
-   B(p,"打招呼",.36f,.85f,.29f,.125f,()=>{notice.gameObject.SetActive(true);u.wave=Time.unscaledTime+2;status.text="寵物們向你揮手！";},true);
+  if(ids==null||names==null||ids.Length!=names.Length||index<0||index>=ids.Length||GameObject.Find("VisitLoad"))return;
+  var ui=Open("VisitLoad");
+  foreach(Transform c in ui.transform)c.gameObject.SetActive(false);
+  var card=Box(ui.transform,.21f,.34f,.58f,.32f,cream);
+  var status=T(card,"正在拜訪好友…",0,.06f,1,.42f,32);
+  B(card,"取消",.26f,.51f,.48f,.38f,()=>Destroy(ui.gameObject));
+  ui.StartCoroutine(ui.Fetch(UnityWebRequest.EscapeURL(ids[index])+"/garden",data=>{
+   if(data==null||data.Pets==null){status.text="花園資料不完整";return;}
+   owners=ids;labels=names;visiting=index;VisitData=data;
+   LTC.Mobile.LTCSceneLoader.LoadScene("WillowBank");
   },status));
  }
- float wave;
- IEnumerator Walk(Image im,LTCPetDefinition pet,int i){
-  var still=im.sprite;var frames=LTCPetCollectionService.GetFrames(pet);
-  while(im){float t=(Time.unscaledTime+i*1.3f)%9;bool moving=t<3&&frames!=null&&frames.Length>0;
-   im.sprite=moving?frames[(int)(t*7)%frames.Length]:still;
-   im.rectTransform.anchoredPosition=new Vector2(moving?Mathf.Sin(t*2.0944f)*18:0,wave>Time.unscaledTime?Mathf.Abs(Mathf.Sin(Time.unscaledTime*9))*30:0);
-   yield return null;
-  }
+ public static void VisitControls(Transform canvas){
+  foreach(Transform child in canvas)child.gameObject.SetActive(false);
+  string title=string.IsNullOrWhiteSpace(labels[visiting])?owners[visiting]:labels[visiting].Replace("\n"," ").Replace("\r"," ");
+  var chars=new System.Globalization.StringInfo(title);
+  if(chars.LengthInTextElements>9)title=chars.SubstringByTextElements(0,8)+"…";
+  var card=Box(canvas,.25f,.025f,.50f,.11f,cream);
+  T(card,title+"的花園",.03f,0,.94f,1,38).supportRichText=false;
+  B(canvas,"‹ 返回好友",.025f,.025f,.21f,.11f,()=>{
+   ClearVisit();Returning=true;LTC.Mobile.LTCSceneLoader.LoadScene("GameScene");
+  });
+  if(owners.Length>1)B(canvas,"下一位好友 ›",.715f,.85f,.26f,.12f,()=>Garden(owners,labels,(visiting+1)%owners.Length),true);
+  if(VisitData.Pets.Length==0)T(Box(canvas,.29f,.15f,.42f,.09f,cream),"好友還沒有寵物",0,0,1,1,28);
  }
 }

@@ -160,6 +160,9 @@ public sealed partial class LTCMainPageTheme : MonoBehaviour
         if(!profile || profile.Find("好友"))return;
         var body=profile.Find("個人資料內容"); if(!body)return;
         FriendButton(profile,"好友",.755f,.90f,.895f,.975f,()=>OpenFriends(profile,body));
+        if(MeadowUI.Returning){
+            StartCoroutine(ReturnToFriends());
+        }
     }
     void Skin(Image image,Color color){if(!image)return;image.sprite=panel;image.type=Image.Type.Sliced;image.pixelsPerUnitMultiplier=2;image.color=color;}
     Transform Panel(Transform parent,string name,Color color,float x,float y,float xx,float yy)
