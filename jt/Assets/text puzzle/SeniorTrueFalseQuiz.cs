@@ -363,7 +363,6 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
 
     [Header("本機 Ollama 助手")]
     [SerializeField] private bool useLocalLanguageModel = true;
-    [SerializeField] private string localModelName = LTCOllamaBootstrap.DefaultModelName;
     private UnityWebRequest localReplyRequest;
     private Coroutine localReplyCoroutine;
     private int localReplyVersion;
@@ -775,7 +774,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         string[] previous = recentAssistantPhrasings.ToArray();
         var payload = new LocalChatRequest
         {
-            model = localModelName,
+            model = LTCOllamaBootstrap.SelectedModelName,
             options = new LocalChatOptions { num_predict = 128, temperature = .4f },
             messages = new[]
             {
@@ -800,7 +799,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
             ["required"] = new JArray("reply"),
             ["additionalProperties"] = false
         };
-        localReplyCoroutine = StartCoroutine(FetchLocalChat(body.ToString(Newtonsoft.Json.Formatting.None),
+        localReplyCoroutine = StartCoroutine(FetchLocalChat(payload.model, body.ToString(Newtonsoft.Json.Formatting.None),
             localReplyVersion, Mathf.CeilToInt(AnswerModelWait), response =>
         {
             GeneratedAnswerReply generated = null;
@@ -1067,7 +1066,8 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
             correctStreak = correctStreak,
             incorrectStreak = incorrectStreak
         });
-        string cacheKey = localModelName + "\n" + gameContext + "\n" + context + "\n" +
+        string model = LTCOllamaBootstrap.SelectedModelName;
+        string cacheKey = model + "\n" + gameContext + "\n" + context + "\n" +
             string.Join("／", candidates.Select(candidate => candidate.Mandarin));
         if (localReplyCache.TryGetValue(cacheKey, out string cached))
         {
@@ -1076,7 +1076,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         }
         var payload = new LocalChatRequest
         {
-            model = localModelName,
+            model = model,
             messages = new[]
             {
                 new LocalChatMessage
@@ -1099,7 +1099,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
     private IEnumerator FetchLocalReply(LocalChatRequest payload, int version,
         (string Mandarin, string Taiwanese)[] candidates, string cacheKey)
     {
-        return FetchLocalChat(JsonUtility.ToJson(payload), version, 4, response =>
+        return FetchLocalChat(payload.model, JsonUtility.ToJson(payload), version, 4, response =>
         {
             LocalAssistantReply reply = null;
             try
@@ -1115,10 +1115,20 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         });
     }
 
-    private IEnumerator FetchLocalChat(string payloadJson, int version, int timeoutSeconds,
+    private IEnumerator FetchLocalChat(string model, string payloadJson, int version, int timeoutSeconds,
         System.Action<LocalChatResponse> completed)
     {
-        var request = new UnityWebRequest("http://127.0.0.1:11434/api/chat", "POST");
+        var readiness = LTCOllamaBootstrap.WaitUntilReadyAsync(model);
+        yield return new WaitUntil(() => readiness.IsCompleted);
+        if (version != localReplyVersion) yield break;
+        if (!readiness.Result)
+        {
+            localReplyCoroutine = null;
+            completed(null);
+            yield break;
+        }
+        var request = new UnityWebRequest(LTCOllamaBootstrap.ApiUrl(model, "chat"), "POST");
+        request.redirectLimit = 0;
         request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(payloadJson));
         request.downloadHandler = new DownloadHandlerBuffer();
         request.SetRequestHeader("Content-Type", "application/json");
@@ -1143,7 +1153,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         }
         else if (!localReplyWarningLogged)
         {
-            Debug.LogWarning("本機 Ollama 暫時無法回應，助手使用固定文案。請確認 Ollama 已啟動且已安裝 " + localModelName);
+            Debug.LogWarning("本機 Ollama 暫時無法回應，助手使用固定文案。請確認所選模型已安裝。");
             localReplyWarningLogged = true;
         }
 

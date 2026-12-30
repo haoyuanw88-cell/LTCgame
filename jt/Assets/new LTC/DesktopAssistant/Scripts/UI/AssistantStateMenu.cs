@@ -541,8 +541,13 @@ namespace LTC.DesktopAssistant
 
             // 桌面版使用共用設定視窗，遊戲內則由寵物右鍵開啟同一組設定。
             Transform settingsParent = desktopSettings == null ? panel : desktopSettings.SettingsContent;
+            float modelRow = 0f;
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+            modelRow = 34f;
+#endif
             var options = Box(settingsParent, "PetSettings", desktopSettings == null ? 0 : 65,
-                desktopSettings == null ? 301 : 466, 380, desktopSettings == null ? 214 : 264, Paper);
+                desktopSettings == null ? 301 - modelRow : 466 - modelRow, 380,
+                (desktopSettings == null ? 214 : 264) + modelRow, Paper);
             float titleY = desktopSettings == null ? 176 : 226;
             Label(options, "Title", "寵物設定", 24, 10, titleY, 260, 34);
             if (desktopSettings != null)
@@ -568,6 +573,14 @@ namespace LTC.DesktopAssistant
                 {
                     vision.SelectNextSource();
                 });
+#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
+            // 新增模型列時維持原有控制項的螢幕位置。
+            foreach (RectTransform child in options)
+                child.anchoredPosition += Vector2.up * modelRow;
+            var modelButton = ButtonAt(options, LocalModelLabel(), 10, 2, 360, 29, LTCOllamaBootstrap.SwitchModel);
+            var modelLabel = modelButton.GetComponentInChildren<TMP_Text>();
+            modelButton.onClick.AddListener(() => modelLabel.text = LocalModelLabel());
+#endif
             optionsPanel = options.gameObject;
             optionsPanel.SetActive(false);
             if (desktopSettings != null)
@@ -578,6 +591,10 @@ namespace LTC.DesktopAssistant
         }
 
         string VoiceLanguageLabel() => useTaigiVoice ? "語音語言：台語" : "語音語言：自動";
+
+        static string LocalModelLabel() => LTCOllamaBootstrap.SelectedModelName == LTCOllamaBootstrap.AlternativeModelName
+            ? "地端模型：Meta Llama 3.2 Vision 11B"
+            : "地端模型：Google Gemma 3 4B";
 
         void RefreshPetName(string id) => petNameLabel.text = AssistantPreferences.GetPetDisplayName(id);
 

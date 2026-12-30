@@ -229,8 +229,12 @@ public class MeadowUI : MonoBehaviour {
   // Only allow the local model to choose a measured field, never display free text.
   var options=items.Select((s,i)=>i+":"+s.Split('|')[0]).ToArray();
   var prompt="請根據本局"+Names[game]+"數值，優先挑選最值得複習的錯誤或效率指標，略過缺值。只回傳該項索引整數。"+string.Join("；",options);
-  var json=JsonUtility.ToJson(new LocalQuery{prompt=prompt});
-  using(var req=new UnityWebRequest("http://127.0.0.1:11434/api/generate","POST")){
+  string model=LTCOllamaBootstrap.SelectedModelName;
+  var readiness=LTCOllamaBootstrap.WaitUntilReadyAsync(model);
+  yield return new WaitUntil(()=>readiness.IsCompleted);
+  if(!readiness.Result){done(choice);yield break;}
+  var json=JsonUtility.ToJson(new LocalQuery{model=model,prompt=prompt});
+  using(var req=new UnityWebRequest(LTCOllamaBootstrap.ApiUrl(model,"generate"),"POST")){
    req.uploadHandler=new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(json));
    req.downloadHandler=new DownloadHandlerBuffer();req.SetRequestHeader("Content-Type","application/json");
    req.timeout=15;req.redirectLimit=0;
@@ -247,7 +251,7 @@ public class MeadowUI : MonoBehaviour {
 #endif
   done(choice);
  }
- [System.Serializable] class LocalQuery {public string model=LTCOllamaBootstrap.DefaultModelName;public bool stream=false;public string prompt;}
+ [System.Serializable] class LocalQuery {public string model;public bool stream=false;public string prompt;}
  [System.Serializable] public class Row {public string ID,Name,Avatar; public int Score; public bool Mine;}
  [System.Serializable] public class Reply {public Row[] Players;public string[] Pets;}
  IEnumerator Fetch(string path,System.Action<Reply> done,Text status){

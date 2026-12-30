@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -10,42 +9,74 @@ using UnityEngine;
 public static class LTCOllamaBootstrap
 {
     public const string DefaultModelName = "gemma3:4b";
+    public const string AlternativeModelName = "llama3.2-vision:11b";
     public const int ContextLength = 4096;
+    const string ModelKey = "LTC_Assistant_LocalModel";
+    const string StandardHost = "127.0.0.1:11434";
+    const string CompatibilityHost = "127.0.0.1:11444";
+    const string CompatibilityVersion = "0.24.0";
+
+    // Meta 使用可載入 mllama 的獨立服務，Gemma 沿用原本的 Ollama。
+    public static string ApiUrl(string model, string operation) =>
+        "http://" + (model == AlternativeModelName ? CompatibilityHost : StandardHost) + "/api/" + operation;
+
+    // 僅允許已審核的本機視覺模型，忽略舊版或外部寫入的未知模型值。
+    public static string SelectedModelName =>
+        PlayerPrefs.GetString(ModelKey) == AlternativeModelName ? AlternativeModelName : DefaultModelName;
+
+    public static void SwitchModel()
+    {
+        PlayerPrefs.SetString(ModelKey, SelectedModelName == DefaultModelName ? AlternativeModelName : DefaultModelName);
+        PlayerPrefs.Save();
+        EnsureStarted();
+    }
 
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
     private static readonly object StartupLock = new();
-    private static Task startupTask;
+    private static Task<bool> startupTask;
+    private static Task<bool> compatibilityStartupTask;
 #endif
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    public static void EnsureStarted()
+    public static void EnsureStarted() => _ = WaitUntilReadyAsync(SelectedModelName);
+
+    public static Task<bool> WaitUntilReadyAsync(string model)
     {
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
         lock (StartupLock)
         {
-            if (startupTask == null || startupTask.IsCompleted)
-                startupTask = Task.Run(StartAsync);
+            bool compatibility = model == AlternativeModelName;
+            ref Task<bool> task = ref (compatibility ? ref compatibilityStartupTask : ref startupTask);
+            if (task == null || task.IsCompleted)
+                task = Task.Run(() => StartAsync(compatibility));
+            return task;
         }
+#else
+        return Task.FromResult(false);
 #endif
     }
 
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-    private static async Task StartAsync()
+    private static async Task<bool> StartAsync(bool compatibility)
     {
         try
         {
-            using var client = new HttpClient(new HttpClientHandler { UseProxy = false })
+            string host = compatibility ? CompatibilityHost : StandardHost;
+            string version = compatibility ? CompatibilityVersion : null;
+            using var client = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
             {
-                BaseAddress = new Uri("http://127.0.0.1:11434"),
+                BaseAddress = new Uri("http://" + host),
                 Timeout = TimeSpan.FromSeconds(60)
             };
-            if (!await IsReadyAsync(client))
+            if (!await IsReadyAsync(client, version))
             {
-                string executable = FindExecutable();
+                string executable = compatibility ? FindCompatibilityExecutable() : FindExecutable();
                 if (executable == null)
                 {
-                    UnityEngine.Debug.LogWarning("找不到 Ollama，請先安裝；問答助手暫用固定文案。");
-                    return;
+                    UnityEngine.Debug.LogWarning(compatibility
+                        ? "找不到 Meta 模型所需的 Ollama " + CompatibilityVersion + "。"
+                        : "找不到 Ollama，請先安裝。");
+                    return false;
                 }
                 var startInfo = new ProcessStartInfo
                 {
@@ -56,15 +87,16 @@ public static class LTCOllamaBootstrap
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden
                 };
-                startInfo.EnvironmentVariables["OLLAMA_HOST"] = "127.0.0.1:11434";
+                startInfo.EnvironmentVariables["OLLAMA_HOST"] = host;
                 startInfo.EnvironmentVariables["OLLAMA_NO_CLOUD"] = "1";
                 // 只允許 LTC 後台擴充功能的固定來源存取本機模型。
-                startInfo.EnvironmentVariables["OLLAMA_ORIGINS"] =
+                if (compatibility) startInfo.EnvironmentVariables.Remove("OLLAMA_ORIGINS");
+                else startInfo.EnvironmentVariables["OLLAMA_ORIGINS"] =
                     "chrome-extension://lachbdfpbhgddnfmncfmpccflfoobcji";
                 // Keep the local service available across scene changes and editor Play sessions.
                 using (Process.Start(startInfo)) { }
                 DateTime deadline = DateTime.UtcNow.AddSeconds(15);
-                while (!await IsReadyAsync(client))
+                while (!await IsReadyAsync(client, version))
                 {
                     if (DateTime.UtcNow >= deadline)
                         throw new TimeoutException("Ollama 服務啟動逾時");
@@ -72,30 +104,36 @@ public static class LTCOllamaBootstrap
                 }
             }
 
-            using var body = new StringContent(
-                "{\"model\":\"" + DefaultModelName + "\",\"messages\":[],\"stream\":false," +
-                "\"keep_alive\":\"10m\",\"options\":{\"num_ctx\":" + ContextLength + "}}",
-                Encoding.UTF8, "application/json");
-            using var response = await client.PostAsync("/api/chat", body);
-            response.EnsureSuccessStatusCode();
-            UnityEngine.Debug.Log("本機 Ollama 已就緒，已預載 " + DefaultModelName);
+            // 實際提問時才載入已選模型，避免切換時在背景額外占用顯示記憶體。
+            return true;
         }
         catch (Exception exception)
         {
-            UnityEngine.Debug.LogWarning("Ollama 自動啟動或預載未完成，助手暫用固定文案：" + exception.Message);
+            UnityEngine.Debug.LogWarning("Ollama 自動啟動未完成：" + exception.Message);
+            return false;
         }
     }
 
-    private static async Task<bool> IsReadyAsync(HttpClient client)
+    private static async Task<bool> IsReadyAsync(HttpClient client, string requiredVersion)
     {
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             using var response = await client.GetAsync("/api/version", timeout.Token);
-            return response.IsSuccessStatusCode;
+            if (!response.IsSuccessStatusCode) return false;
+            if (requiredVersion == null) return true;
+            string json = await response.Content.ReadAsStringAsync();
+            return Newtonsoft.Json.Linq.JObject.Parse(json)["version"]?.ToString() == requiredVersion;
         }
         catch (HttpRequestException) { return false; }
         catch (TaskCanceledException) { return false; }
+    }
+
+    private static string FindCompatibilityExecutable()
+    {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LTC-DevTools", "ollama-0.24", "ollama.exe");
+        return File.Exists(path) ? path : null;
     }
 
     private static string FindExecutable()
