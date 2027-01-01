@@ -31,6 +31,7 @@ public static class LTCWebBuildSetup
             output = "Builds/Web/LTCgame";
 
         string previousTemplate = PlayerSettings.WebGL.template;
+        bool previousHashes = PlayerSettings.WebGL.nameFilesAsHashes;
         WebGLCompressionFormat previousCompression = PlayerSettings.WebGL.compressionFormat;
         bool previousFallback = PlayerSettings.WebGL.decompressionFallback;
         WebGLTextureSubtarget previousTextures = EditorUserBuildSettings.webGLBuildSubtarget;
@@ -38,6 +39,7 @@ public static class LTCWebBuildSetup
         try
         {
             PlayerSettings.WebGL.template = "PROJECT:LTCgame";
+            PlayerSettings.WebGL.nameFilesAsHashes = true;
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
             PlayerSettings.WebGL.decompressionFallback = true;
             EditorUserBuildSettings.webGLBuildSubtarget = WebGLTextureSubtarget.ASTC;
@@ -54,16 +56,47 @@ public static class LTCWebBuildSetup
             if (report.summary.result != BuildResult.Succeeded)
                 throw new BuildFailedException("LTC Web 建置失敗：" + report.summary.result);
 
+            WriteAppIcons(output);
             Debug.Log($"[LTC Web] 已建立 {scenes.Length} 個場景的測試版。{report.summary.outputPath}");
         }
         finally
         {
             PlayerSettings.WebGL.template = previousTemplate;
+            PlayerSettings.WebGL.nameFilesAsHashes = previousHashes;
             PlayerSettings.WebGL.compressionFormat = previousCompression;
             PlayerSettings.WebGL.decompressionFallback = previousFallback;
             EditorUserBuildSettings.webGLBuildSubtarget = previousTextures;
             PlayerSettings.SetIl2CppCodeGeneration(NamedBuildTarget.WebGL, previousCodeGeneration);
         }
+    }
+
+    private static void WriteAppIcons(string output)
+    {
+        const string source = "Assets/new LTC/遊戲素材/寵物高清/Resources/Pets/GachaUnified/cat.png";
+        var cat = new Texture2D(2, 2);
+        try
+        {
+            if (!cat.LoadImage(File.ReadAllBytes(source)))
+                throw new BuildFailedException("無法讀取遊戲圖示：" + source);
+
+            foreach (int size in new[] { 192, 512 })
+            {
+                var icon = new Texture2D(size, size, TextureFormat.RGB24, false);
+                try
+                {
+                    Color paper = new Color32(244, 235, 217, 255);
+                    for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        Color pixel = cat.GetPixelBilinear((x + .5f) / size, (y + .5f) / size);
+                        icon.SetPixel(x, y, Color.Lerp(paper, pixel, pixel.a));
+                    }
+                    File.WriteAllBytes(Path.Combine(output, $"icon-{size}.png"), icon.EncodeToPNG());
+                }
+                finally { UnityEngine.Object.DestroyImmediate(icon); }
+            }
+        }
+        finally { UnityEngine.Object.DestroyImmediate(cat); }
     }
 }
 

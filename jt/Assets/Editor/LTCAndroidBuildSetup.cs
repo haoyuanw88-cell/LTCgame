@@ -14,12 +14,10 @@ public static class LTCAndroidBuildSetup
     {
         PlayerSettings.companyName = "LTC Team";
         PlayerSettings.productName = "樂齡認知遊戲";
-        PlayerSettings.bundleVersion = "1.0.0";
         PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "tw.edu.ncut.ltcgame");
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
         PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
         PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel26;
-        PlayerSettings.Android.bundleVersionCode = 1;
         PlayerSettings.Android.useCustomKeystore = false;
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
         PlayerSettings.allowedAutorotateToLandscapeLeft = true;
@@ -46,7 +44,7 @@ public static class LTCAndroidBuildSetup
         BuildPlayerOptions options = new BuildPlayerOptions
         {
             scenes = scenes,
-            locationPathName = "Builds/Android/LTCGame-1.0.0-test.apk",
+            locationPathName = $"Builds/Android/LTCGame-{PlayerSettings.bundleVersion}-test.apk",
             target = BuildTarget.Android,
             targetGroup = BuildTargetGroup.Android,
             options = BuildOptions.Development
@@ -78,7 +76,7 @@ public static class LTCAndroidBuildSetup
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = GetEnabledScenesWithLoginFirst(),
-                locationPathName = "Builds/Android/LTCGame-1.0.0-emulator-armv7.apk",
+                locationPathName = $"Builds/Android/LTCGame-{PlayerSettings.bundleVersion}-emulator-armv7.apk",
                 target = BuildTarget.Android,
                 targetGroup = BuildTargetGroup.Android,
                 options = BuildOptions.Development

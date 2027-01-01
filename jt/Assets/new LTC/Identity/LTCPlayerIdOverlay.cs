@@ -94,6 +94,15 @@ namespace LTC.Identity
             Shadow shadow = textObject.AddComponent<Shadow>();
             shadow.effectColor = new Color(1f, 1f, 1f, 0.72f);
             shadow.effectDistance = new Vector2(1f, -1f);
+
+            Text version = Instantiate(idText, canvasObject.transform, false);
+            version.name = "Game Version Text";
+            version.text = "版本 v" + Application.version;
+            version.alignment = TextAnchor.LowerLeft;
+            RectTransform versionRect = version.rectTransform;
+            versionRect.anchorMin = versionRect.anchorMax = versionRect.pivot = Vector2.zero;
+            versionRect.anchoredPosition = new Vector2(14f, 10f);
+            versionRect.sizeDelta = new Vector2(230f, 32f);
         }
 
         void LateUpdate()

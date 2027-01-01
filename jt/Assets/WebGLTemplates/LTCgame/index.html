@@ -1,9 +1,11 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-build="{{{ Date.now() }}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#eee2cd">
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <title>LTCgame 網頁測試版</title>
   <style>
     * { box-sizing: border-box; }
@@ -59,6 +61,15 @@
       cursor: pointer;
     }
     .rotate { display: none; }
+    #app-actions {
+      position: fixed;
+      top: calc(clamp(32px, 6vh, 72px) + env(safe-area-inset-top));
+      right: calc(8px + env(safe-area-inset-right));
+      display: flex;
+      gap: 8px;
+    }
+    #update { background: #85501e; }
+    #update:not([hidden]) + #install { display: none; }
     .google-sign-in {
       position: absolute;
       top: 63%;
@@ -83,7 +94,12 @@
     <div id="google-sign-in" class="google-sign-in" hidden></div>
     <p class="rotate">請將手機轉為橫向遊玩。</p>
   </main>
-  <script src="google-login.js"></script>
+  <div id="app-actions">
+    <button id="update" type="button" hidden>更新遊戲</button>
+    <button id="install" type="button" hidden>安裝遊戲</button>
+  </div>
+  <script src="pwa.js?v={{{ Date.now() }}}"></script>
+  <script src="google-login.js?v={{{ Date.now() }}}"></script>
   <script>
     const game = document.getElementById("game");
     const status = document.getElementById("status");
@@ -123,7 +139,7 @@
 
     retry.addEventListener("click", () => location.reload());
     const loader = document.createElement("script");
-    loader.src = build + "{{{ LOADER_FILENAME }}}";
+    loader.src = build + "{{{ LOADER_FILENAME }}}?v=" + document.documentElement.dataset.build;
     loader.onerror = showError;
     loader.onload = () => {
       createUnityInstance(document.getElementById("unity-canvas"), config, (ratio) => {

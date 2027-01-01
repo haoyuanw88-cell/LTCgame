@@ -197,6 +197,48 @@ namespace LTC.Tests
         }
 
         [UnityTest]
+        public IEnumerator TitleShowsBuildVersionAndCanOpenAndCloseReleaseNotes()
+        {
+            SceneManager.LoadScene("LoginScene"); yield return null; yield return null;
+            var version = GameObject.Find("Game Version Text").GetComponent<Text>();
+            Assert.AreEqual("版本 v" + Application.version, version.text);
+            Assert.AreEqual(Vector2.zero, version.rectTransform.anchorMin);
+
+            var title = GameObject.Find("ExitGameButton").transform.parent;
+            var entry = title.Find("版本更新紀錄按鈕").GetComponent<Button>();
+            var dialog = title.Find("版本更新紀錄");
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+            entry.onClick.Invoke();
+            yield return null;
+
+            Assert.IsTrue(dialog.gameObject.activeInHierarchy);
+            var scroll = dialog.GetComponentInChildren<ScrollRect>();
+            Assert.IsFalse(scroll.horizontal);
+            Assert.IsTrue(scroll.vertical);
+            Assert.NotNull(scroll.content);
+            Assert.Greater(scroll.content.rect.height, 0f);
+            var label = scroll.content.GetComponents<Component>()
+                .Single(component => component.GetType().Name == "TextMeshProUGUI");
+            var text = label.GetType().GetProperty("text");
+            var notes = Resources.Load<TextAsset>("LTCReleaseNotes");
+            Assert.NotNull(notes);
+            StringAssert.StartsWith($"<size=34><b>v{Application.version}</b></size>", notes.text);
+            Assert.AreEqual(notes.text, text.GetValue(label));
+            text.SetValue(label, string.Join("\n", Enumerable.Repeat("更新紀錄", 40)));
+            Canvas.ForceUpdateCanvases();
+            Assert.Greater(scroll.content.rect.height, scroll.viewport.rect.height);
+            scroll.verticalNormalizedPosition = 0f;
+
+            var close = dialog.Find("內容/關閉").GetComponent<Button>();
+            close.onClick.Invoke();
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+            entry.onClick.Invoke();
+            Assert.AreEqual(1f, scroll.verticalNormalizedPosition, .01f);
+            close.onClick.Invoke();
+            Assert.IsFalse(dialog.gameObject.activeSelf);
+        }
+
+        [UnityTest]
         public IEnumerator TitleFeedbackRejectsBlankInputAndKeepsUnsentDraft()
         {
             SceneManager.LoadScene("LoginScene"); yield return null; yield return null;

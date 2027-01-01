@@ -6,11 +6,20 @@ public class SceneManagerScript : MonoBehaviour
 {
     [SerializeField] private Button exitButton;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    private static extern void LTCWebSetTitleVisible(int visible);
+
+    private void OnEnable() => LTCWebSetTitleVisible(1);
+    private void OnDisable() => LTCWebSetTitleVisible(0);
+#endif
+
     private void Awake()
     {
         if (exitButton == null) return;
         LTCQuitConfirmation.Ensure(exitButton);
         LTCPlayerFeedback.AddToTitle(exitButton);
+        LTCTitleReleaseNotes.AddToTitle(exitButton);
     }
 
     // 這個方法要給「開始遊戲」按鈕呼叫

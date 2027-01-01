@@ -28,7 +28,7 @@
 
 ## 本專案今日測試輸出
 
-- 測試 APK：`Builds/Android/LTCGame-1.0.0-test.apk`
+- 測試 APK：`Builds/Android/LTCGame-<版本號>-test.apk`，版本號取自 Unity 的 Player Settings。
 - 正式 AAB：待建立正式簽署金鑰與 Google Play Console 專案後輸出。
 - 啟動場景：LoginScene。
 - 顯示方向：橫向，支援手機與平板解析度縮放及安全區。
