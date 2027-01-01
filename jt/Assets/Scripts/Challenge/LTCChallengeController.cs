@@ -23,6 +23,7 @@ public sealed class LTCChallengeController : MonoBehaviour
     GameObject intro, pause, results;
     AudioSource music;
     readonly Queue<LTCChallengeKind> bag = new Queue<LTCChallengeKind>();
+    System.Random sequence;
     int lastKind = -1, lastEnemy = -1;
     string runPlayerKey, runOwner, runApiBaseUrl;
 
@@ -104,7 +105,7 @@ public sealed class LTCChallengeController : MonoBehaviour
         LTCChallengeCloud.CaptureLegacyBest(runPlayerKey);
         runOwner=LTCChallengeCloud.CurrentOwner();
         runApiBaseUrl=LTCChallengeCloud.ApiBaseUrl;
-        Run=new LTCChallengeRun(UnityEngine.Random.Range(1,int.MaxValue)); bag.Clear();lastKind=-1;
+        sequence=new System.Random(5000);Run=new LTCChallengeRun(5000); bag.Clear();lastKind=-1;
         HasStarted=true; SelectEnemy();feedback.text="完成關卡，攻擊敵人！";
         CreateRound(NextKind()); RefreshHUD();
     }
@@ -112,7 +113,7 @@ public sealed class LTCChallengeController : MonoBehaviour
     {
         if(bag.Count==0)
         {
-            var kinds=System.Enum.GetValues(typeof(LTCChallengeKind)).Cast<LTCChallengeKind>().OrderBy(_=>UnityEngine.Random.value).ToList();
+            var kinds=System.Enum.GetValues(typeof(LTCChallengeKind)).Cast<LTCChallengeKind>().OrderBy(_=>sequence.Next()).ToList();
             if((int)kinds[0]==lastKind){var tmp=kinds[0];kinds[0]=kinds[1];kinds[1]=tmp;}
             foreach(var kind in kinds)bag.Enqueue(kind);
         }
@@ -122,7 +123,12 @@ public sealed class LTCChallengeController : MonoBehaviour
     {
         var panel=ui.Panel(roundViewport,"隨機關卡_"+kind,ui.Cream,0,0,1,1);
         CurrentRound=panel.gameObject.AddComponent<LTCChallengeRoundView>();
-        CurrentRound.Initialize(ui,kind,RoundFinished);
+        var previous = UnityEngine.Random.state;
+        try {
+            UnityEngine.Random.InitState(sequence.Next());
+            CurrentRound.Initialize(ui,kind,RoundFinished);
+        }
+        finally { UnityEngine.Random.state = previous; }
         CurrentRound.IsPaused=IsPaused||IsTransitioning;Remaining=10f;RefreshTimer();
     }
 
@@ -222,21 +228,7 @@ public sealed class LTCChallengeController : MonoBehaviour
 
     GameObject BuildResults()
     {
-        var overlay=ui.Panel(root,"挑戰結算",new Color(.18f,.16f,.12f,.75f),0,0,1,1,false);
-        var card=ui.Panel(overlay,"內容",ui.Cream,.13f,.09f,.87f,.91f);
-        var title=ui.Text(card,"標題","挑戰結束",52,.06f,.83f,.94f,.97f);
-        title.fontStyle=FontStyles.Bold;
-        var mainScore=ui.Text(card,"本次分數","本次分數　"+Run.Score.ToString("N0"),58,.05f,.65f,.95f,.84f);
-        mainScore.fontStyle=FontStyles.Bold;mainScore.enableAutoSizing=true;mainScore.fontSizeMin=42;mainScore.fontSizeMax=58;
-        ui.Text(card,"歷史最高分","歷史最高分　"+LTCChallengeScores.Best(runPlayerKey).ToString("N0"),36,.06f,.54f,.94f,.66f);
-        ui.Text(card,"完成關卡","完成關卡　"+Run.Cleared,38,.08f,.42f,.92f,.54f);
-        ui.Text(card,"擊倒敵人","擊倒敵人　"+Run.Defeated,38,.08f,.30f,.52f,.43f);
-        ui.Text(card,"最高倍率","最高倍率　×"+Run.BestMultiplier.ToString("0.0"),38,.50f,.30f,.94f,.43f);
-        ui.Text(card,"本機紀錄說明","本次分數會同步至挑戰模式紀錄。",26,.06f,.20f,.94f,.29f);
-        var retry=ui.Button(card,"主要按鈕","再挑戰一次",ui.Sage,.10f,.055f,.55f,.19f,StartRun);
-        var home=ui.Button(card,"返回首頁","返回首頁",ui.Blue,.60f,.055f,.90f,.19f,ReturnHome);
-        foreach(var button in new[]{retry,home})button.GetComponentInChildren<TMP_Text>().fontSize=36;
-        return overlay.gameObject;
+        return MeadowUI.RushResult(Run,runPlayerKey,StartRun,ReturnHome);
     }
 
     public void SetPaused(bool value)

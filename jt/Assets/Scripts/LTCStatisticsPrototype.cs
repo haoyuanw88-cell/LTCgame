@@ -19,7 +19,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
     CanvasGroup oldNavigation;
     float savedAlpha;
     bool savedInteractable,savedRaycasts;
-    int selectedGame=-1;
+    int selectedGame=0;
     Coroutine cloudRoutine;
     LTCStatisticsCloud.Response cloud;
     string cloudError;
@@ -188,7 +188,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
         var root=transform.Find("StatisticsPrototype");
         if(!root || root.Find("RadarButton")) return;
         root.Find("TopRight")?.gameObject.SetActive(false);
-        ButtonAt(root,"RadarButton","能力雷達圖",.745f,.883f,.95f,.984f,new Color32(202,224,169,255))
+        ButtonAt(root,"RadarButton","表現雷達圖",.745f,.883f,.95f,.984f,new Color32(202,224,169,255))
             .onClick.AddListener(OpenRadar);
     }
 
@@ -196,16 +196,11 @@ public class LTCStatisticsPrototype : MonoBehaviour
     {
         if(history) return;
         var player=CognitiveAssessmentService.CurrentUserId;
-        var valid=CognitiveAssessmentService.GetStatisticsHistory().Where(s=>
-            s.anonymousUserId==player && !string.IsNullOrWhiteSpace(s.sessionId) &&
-            GameIds.Contains(s.gameId) && CognitiveScoring.IsCurrentTrendEligible(s) &&
-            s.result.dataQualityPassed && s.result.performanceScore>=0 && s.result.performanceScore<=100);
-        var profile=CognitiveScoring.BuildProfile(player,valid.ToList());
         var axes=new[]{CognitiveDomain.AttentionInhibitoryControl,CognitiveDomain.ProcessingSpeedVisualSearch,
             CognitiveDomain.ExecutiveFunctionNumericalReasoning,CognitiveDomain.WorkingMemory,
             CognitiveDomain.VisuospatialAbility,CognitiveDomain.Language};
         var names=new[]{"注意與抑制","速度與搜尋","執行與數理","工作記憶","視覺空間","語言判斷"};
-        var scores=axes.Select(axis=>profile.domains.Find(d=>d.domain==axis)).ToArray();
+
         history=Panel(transform.Find("StatisticsPrototype"),"Radar",new Color(0,0,0,.35f),0,0,1,1);
         history.GetComponent<Image>().sprite=null;
         var paper=Panel(history,"Paper",cream,.02f,.025f,.98f,.975f);
@@ -219,7 +214,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
             label.enableAutoSizing=true;
             return label;
         }
-        Center(paper,"Title","我的能力雷達圖",46,.5f,.915f,.55f,.10f);
+        Center(paper,"Title","我的表現雷達圖",46,.5f,.915f,.55f,.10f);
         var graph=new GameObject("Chart",typeof(RectTransform),typeof(CanvasRenderer));
         graph.transform.SetParent(paper,false);
         Rect((RectTransform)graph.transform,.09f,.215f,.41f,.784f);
@@ -238,7 +233,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
             labels[i]=Center(chip,"Value","",28,.5f,.5f,.94f,.94f);
         }
         var card=Panel(paper,"Summary",new Color(1f,.91f,.76f),.515f,.51f,.955f,.805f);
-        Center(card,"Heading","遊戲綜合評分",36,.5f,.79f,.94f,.25f);
+        Center(card,"Heading","近期表現紀錄",36,.5f,.79f,.94f,.25f);
         var total=Center(card,"Total","",62,.5f,.48f,.94f,.35f);
         var coverage=Center(card,"Coverage","",30,.5f,.17f,.96f,.24f);
         Center(paper,"Scope","金色標記表示你的分數\n中心 0 分，每圈 25 分，外框 100 分",31,.735f,.41f,.45f,.16f);
@@ -254,25 +249,28 @@ public class LTCStatisticsPrototype : MonoBehaviour
                 labels[i].text=s==null ? "—" : $"{s.score:0.#} 分 · {s.contributingSessions} 場";
             }
             int count=data.Count(s=>s!=null);
-            total.text=(count==6 ? Math.Round(data.Average(s=>(decimal)s.score)*10,MidpointRounding.AwayFromZero).ToString() : "—")+" / 1000 分";
-            coverage.text=count==6 ? "六項平均 × 10" : $"已有 {count} / 6 項紀錄，集滿後顯示總分";
-            hint.text=source+"\n每項最近 5 場有效成績平均，無紀錄顯示「—」";
+            total.text=$"{count} / 6 項";
+            coverage.text="每項至少 3 場，分開比較";
+            hint.text=source+"\n同款同關最近 3–5 場中位數";
         }
         var retry=ButtonAt(paper,"Reload","重新整理",.82f,.86f,.975f,.97f,colors[0]);
         void Reload()
         {
-            retry.interactable=false;
-            Display(scores,"本機紀錄｜正在讀取雲端…");
-            StartCoroutine(LTCStatisticsCloud.FetchRadar(GameIds,()=>paper && paper.parent==history,(remote,error)=>{
-                if(!paper || paper.parent!=history) return;
-                retry.interactable=true;
-                if(remote==null || remote.domains.Count==0)
-                    Display(scores,"本機紀錄｜"+(error??"雲端尚無有效成績"));
-                else
-                    Display(axes.Select(axis=>remote.domains.Find(d=>d.domain==axis)).ToArray(),"雲端紀錄｜同一帳號已同步的場次");
-            }));
+            var latest=CognitiveScoring.BuildProfile(player,CognitiveAssessmentService.GetStatisticsHistory());
+            Display(axes.Select(axis=>latest.domains.Find(d=>d.domain==axis)).ToArray(),"V5 本機紀錄");
         }
         retry.onClick.AddListener(Reload);
+        retry.GetComponentInChildren<TMP_Text>().text="本機";
+        var server=ButtonAt(paper,"Server","雲端",.69f,.86f,.81f,.97f,colors[0]);
+        server.onClick.AddListener(()=>{
+            server.interactable=retry.interactable=false;
+            StartCoroutine(LTCStatisticsCloud.FetchRadar(GameIds,()=>paper && paper.parent==history,(remote,error)=>{
+                if(!paper || paper.parent!=history)return;
+                server.interactable=retry.interactable=true;
+                if(remote==null || remote.domains.Count==0){Reload();hint.text="保留本機紀錄｜"+(error??"雲端尚無可比較的 V5 紀錄");return;}
+                Display(axes.Select(axis=>remote.domains.Find(d=>d.domain==axis)).ToArray(),"V5 雲端紀錄");
+            }));
+        });
         Reload();
     }
 
@@ -309,7 +307,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
             int n=i; var b=pages[2].transform.Find("GamesScroll/Content/Game"+i+"/Inspect"+i).GetComponent<Button>();
             b.onClick=new Button.ButtonClickedEvent(); b.onClick.AddListener(()=>OpenHistory(n));
         }
-        for(int page=0;page<2;page++){int pg=page;var next=pages[page].transform.Find("NextGame")?.GetComponent<Button>();if(next){next.onClick.RemoveAllListeners();next.onClick.AddListener(()=>{selectedGame++;if(selectedGame>=8)selectedGame=pg==1?0:-1;RequestCloud();});}}
+        for(int page=0;page<2;page++){int pg=page;var next=pages[page].transform.Find("NextGame")?.GetComponent<Button>();if(next){next.onClick.RemoveAllListeners();next.onClick.AddListener(()=>{selectedGame++;if(selectedGame>=8)selectedGame=0;RequestCloud();});}}
         var refresh=transform.Find("StatisticsPrototype/RefreshCloud")?.GetComponent<Button>();if(refresh){refresh.onClick.RemoveAllListeners();refresh.onClick.AddListener(()=>{var service=identity as LTC.Identity.PlayerIdentityService;if(service!=null&&service.RequiresGoogleSignIn)LTC.Mobile.LTCSceneLoader.LoadScene("LoginScene");else RequestCloud();});}
         if(navigationButtons!=null){var names=new[]{"遊戲","統計","商店","寵物","我的"};for(int i=0;i<navigationButtons.Length;i++){string n=names[i];navigationButtons[i].onClick.RemoveAllListeners();navigationButtons[i].onClick.AddListener(()=>{var original=transform.parent.Find("底部導覽/"+n)?.GetComponent<Button>();if(original)original.onClick.Invoke();});}}
     }
@@ -338,29 +336,39 @@ public class LTCStatisticsPrototype : MonoBehaviour
         var historyCaption=pages[0].transform.Find("SummaryCard0/Name")?.GetComponent<TMP_Text>();
         if(historyCaption)historyCaption.text="遊玩紀錄";
         var refreshLabel=transform.Find("StatisticsPrototype/RefreshCloud/Label")?.GetComponent<TMP_Text>();if(refreshLabel){var service=identity as LTC.Identity.PlayerIdentityService;refreshLabel.text=service!=null&&service.RequiresGoogleSignIn?"Google 登入":"重新整理";}
-        var values=Enumerable.Repeat(float.NaN,days).ToArray();
-        if(cloud!=null){DateTime start;if(DateTime.TryParseExact(cloud.startDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out start)){foreach(var p in cloud.trend){DateTime date;if(DateTime.TryParseExact(p.date,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out date)){int i=(date-start).Days;if(i>=0&&i<days&&p.score>=0&&p.score<=100)values[i]=p.score;}}}}
-        chart.SetValues(values,new Color(.81f,.37f,.43f));
-        summary.text=selectedGame<0?"全部遊戲":Titles[selectedGame];
-        string leftDate=(days-1)+" 天前",rightDate="今天";
-        DateTime axisDate;
-        if(cloud!=null&&DateTime.TryParseExact(cloud.startDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out axisDate))leftDate=axisDate.ToString("yyyy/MM/dd");
-        if(cloud!=null&&DateTime.TryParseExact(cloud.endDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out axisDate))rightDate=axisDate.ToString("yyyy/MM/dd");
-        rangeCaption.text=leftDate;
-        var endCaption=pages[0].transform.Find("Today")?.GetComponent<TMP_Text>();if(endCaption)endCaption.text=rightDate;
-        int count=values.Count(x=>!float.IsNaN(x));
-        summaryValues[0].text=cloud==null?"—":count+" 天";summaryValues[1].text=cloud==null?"—":cloud.completed+" 場";summaryValues[2].text=cloud==null?"—":cloud.activeDays7+" 天";
-        trendStatus.text=cloud==null?(cloudError??"等待雲端資料"):count==0?(days<90?"這段期間沒有完成紀錄，可切換到 90 天查看較早紀錄。":"最近 90 天尚無完成遊戲的評分紀錄。") :count==1?"目前只有一天完成紀錄，尚不足以判斷趨勢。":"每日遊戲評分；包含已完成紀錄，不同遊戲及難度請審慎比較。";
-        for(int i=0;i<3;i++)pages[0].transform.Find("Range"+i).GetComponent<Image>().color=new[]{7,30,90}[i]==days?teal:colors[0];
-        for(int i=0;i<8;i++){var g=cloud?.games.FirstOrDefault(x=>x.gameCode==LTCStatisticsCloud.Codes[i]);gameCounts[i].text=cloud==null?"—":g==null||g.completed==0?"尚無紀錄":"完成 "+g.completed+" 場";}
-        detail.text=cloud==null?(cloudError??"等待雲端資料"):"雲端累計完成場次；點選遊戲查看歷次表現。";
+        RefreshTrend();
+        if(cloud?.scoringVersion=="5.0.0" && cloud.completed>0 && cloud.gameCode==LTCStatisticsCloud.Codes[selectedGame]){
+            var daily=Enumerable.Repeat(float.NaN,days).ToArray();
+            var first=DateTime.UtcNow.AddHours(8).Date.AddDays(1-days);
+            if(DateTime.TryParseExact(cloud.startDate,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var start))first=start;
+            foreach(var point in cloud.trend){
+                if(!DateTime.TryParseExact(point.date,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out var date))continue;
+                int index=(date-first).Days;
+                if(index>=0 && index<days && point.score>=0 && point.score<=100)daily[index]=point.score;
+            }
+            chart.SetValues(daily,new Color(.81f,.37f,.43f));
+            summaryValues[0].text=daily.Count(x=>!float.IsNaN(x))+" 天";
+            summaryValues[1].text=cloud.completed+" 場";
+            summaryValues[2].text=cloud.activeDays7+" 天";
+            string level=cloud.level>0?$"第 {cloud.level} 關　":"";
+            trendStatus.text="V5 雲端｜"+level+"每日中位數（台北）　"+cloud.change;
+        }
+        var records=CognitiveAssessmentService.GetStatisticsHistory();
+        for(int i=0;i<8;i++)
+        {
+            int n=records.Count(s=>s.gameId==GameIds[i] && CognitiveScoring.IsCurrentTrendEligible(s));
+            if(cloud!=null)n=cloud.games.FirstOrDefault(x=>x.gameCode==LTCStatisticsCloud.Codes[i])?.completed??0;
+            gameCounts[i].text=n==0?"查看紀錄":$"V5 有效 {n} 場";
+        }
+        detail.text=cloud==null?"本機最近 500 筆｜點選遊戲查看各版本歷程":"雲端 V5 有效場次｜點入後可切換本機與雲端歷程";
         RenderCohort();
     }
     void RenderCohort()
     {
         var p=pages[1].transform;var c=cloud?.cohort;
+        if(cloud?.scoringVersion!=CognitiveProtocolRegistry.ScoringVersion) c=null;
         p.Find("Explanation").GetComponent<TMP_Text>().text=(selectedGame<0?"請先切換至一款遊戲":Titles[selectedGame])+" · 最近 "+days+" 天";
-        string title=cloudError??"等待雲端資料",body="";
+        string title="尚無 V5 同齡參考",body="未納入舊版或版本不明的統計。";
         bool show=c!=null&&(c.status=="ready"||c.status=="small_sample");
         if(c!=null){switch(c.status){case "select_game":title="請選擇一款遊戲";body="同齡參考不混合不同遊戲的分數。";break;case "missing_age":title="請先在「我的」填寫出生日期";body="年齡資料完整後，才能選取同齡段。";break;case "no_peers":title="目前沒有符合條件的其他玩家";body="使用同遊戲、同齡段、所選期間內的有效評分。";break;default:title=c.ageMin+"–"+c.ageMax+" 歲 · "+c.players+" 位參考玩家";body=c.status=="small_sample"?"樣本較少，僅供參考；不顯示百分位排名。":c.hasScore?"你的表現位於第 "+c.percentile.ToString("0")+" 百分位（非臨床常模）":"你尚無有效評分，先顯示同齡分布。";break;}}
         var t=p.Find("EmptyTitle").GetComponent<TMP_Text>();t.text=title;Rect(t.rectTransform,.045f,show?.62f:.44f,.615f,show?.73f:.61f);t.fontSizeMax=32;
@@ -373,7 +381,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
         int max=c.bins==null||c.bins.Length!=5?1:Math.Max(1,c.bins.Max());
         for(int i=0;i<5;i++){int n=c.bins!=null&&c.bins.Length==5?c.bins[i]:0;Rect((RectTransform)existing.Find("Bar"+i),.04f+i*.19f,.16f,.17f+i*.19f,.16f+.63f*n/max);existing.Find("N"+i).GetComponent<TMP_Text>().text=n+" 人";}
     }
-    [Serializable] class HistoryRow {public string Date;public int Duration;public float Score;public bool Valid;}
+    [Serializable] class HistoryRow {public string Date,ScoringVersion; public int RewardCoins;public int Duration;public float Score;public bool Valid;}
     [Serializable] class HistoryPage {public HistoryRow[] Rows;public bool More;}
     RectTransform history;
     static Sprite whiteHistoryPaper;
@@ -399,26 +407,51 @@ public class LTCStatisticsPrototype : MonoBehaviour
         if(bunny)AddIcon(view,"寵物兔子",bunny,.013f,.035f,.135f,.33f);
         var info=Label(view,"Status","",30,.12f,.70f,.95f,.80f,true);info.alignment=TextAlignmentOptions.Center;
         var headings=Panel(view,"表頭",new Color32(217,233,178,255),.14f,.57f,.96f,.69f);
-        for(int j=0;j<3;j++)Label(headings,"欄名"+j,new[]{"遊玩日期","遊玩時間","任務指數"}[j],37,j/3f,0,(j+1)/3f,1,true).alignment=TextAlignmentOptions.Center;
+        for(int j=0;j<3;j++)Label(headings,"欄名"+j,new[]{"遊玩日期","遊玩時間","版本與表現"}[j],37,j/3f,0,(j+1)/3f,1,true).alignment=TextAlignmentOptions.Center;
         ButtonAt(view,"SessionDetails","本機詳情",.14f,.01f,.42f,.14f,new Color32(217,233,178,255)).onClick.AddListener(()=>LocalSessions(view,game));
         var lines=new TMP_Text[4,3];var bands=new RectTransform[4];
         for(int i=0;i<4;i++){var band=bands[i]=Panel(view,"紀錄列"+i,i%2==0?new Color32(253,239,208,255):new Color32(233,236,195,255),.14f,.46f-i*.108f,.96f,.56f-i*.108f);
             for(int j=0;j<3;j++){var t=lines[i,j]=Label(band,"值"+j,"",33,j/3f,0,(j+1)/3f,1,true);t.alignment=TextAlignmentOptions.Center;}}
         int page=0;var prev=ButtonAt(view,"Prev","上一頁",.45f,.01f,.69f,.14f,Color.white);var next=ButtonAt(view,"Next","下一頁",.71f,.01f,.95f,.14f,Color.white);
-        void Load(){prev.interactable=next.interactable=false;foreach(var band in bands)band.gameObject.SetActive(false);info.text=Titles[game]+"｜正在讀取紀錄…";StartCoroutine(ReadHistory());}
-        System.Collections.IEnumerator ReadHistory(){var account=LTC.Identity.PlayerIdentityService.Current;if(!account.IsReady){info.text="請先登入以查看自己的紀錄";yield break;}
-            var token=account.AccessToken;string url=PlayerPrefs.GetString(LTC.Identity.PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").TrimEnd('/')+"/api/v1/player/game-history?game="+GameIds[game]+"&page="+page;
+        var local=CognitiveAssessmentService.GetStatisticsHistory().Where(x=>x.gameId==GameIds[game] && x.result!=null).ToList();
+        bool remote=cloud!=null;int generation=0;
+        var toggle=ButtonAt(view,"CloudArchive",remote?"本機紀錄":"雲端紀錄",.78f,.845f,.97f,.96f,Color.white);
+        toggle.onClick.AddListener(()=>{
+            remote=!remote;page=0;generation++;toggle.GetComponentInChildren<TMP_Text>().text=remote?"本機紀錄":"雲端紀錄";Load();
+        });
+        void Load(){
+            prev.interactable=next.interactable=false;
+            foreach(var band in bands)band.gameObject.SetActive(false);
+            if(remote){info.text=Titles[game]+"｜正在讀取雲端摘要…";StartCoroutine(ReadHistory());return;}
+            info.text=Titles[game]+$"｜本機 {local.Count} 場";
+            int i=0;
+            foreach(var x in local.Skip(page*4).Take(4)){
+                bands[i].gameObject.SetActive(true);
+                lines[i,0].text=V5Score.Day(x.endedAtUnixMs).ToString("yyyy/MM/dd");
+                lines[i,1].text=((x.endedAtUnixMs-x.startedAtUnixMs)/1000)+" 秒";
+                lines[i,2].text=x.result.scoringVersion=="5.0.0"?x.result.ScoreLabel:$"舊版 {x.result.performanceScore:0.#} 分";
+                i++;
+            }
+            prev.interactable=page>0;next.interactable=(page+1)*4<local.Count;
+        }
+        System.Collections.IEnumerator ReadHistory(){int request=generation;var account=LTC.Identity.PlayerIdentityService.Current;if(!account.IsReady){info.text="請先登入以查看自己的紀錄";yield break;}
+            var token=account.AccessToken;string url=PlayerPrefs.GetString(LTC.Identity.PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").TrimEnd('/')+"/api/v1/player/game-history?game="+GameIds[game]+"&scoringVersion=all&page="+page;
             using(var req=UnityEngine.Networking.UnityWebRequest.Get(url)){req.timeout=15;req.SetRequestHeader("Authorization","Bearer "+token);yield return req.SendWebRequest();
-                if(!view)yield break;if(!account.IsReady||account.AccessToken!=token){Destroy(view.parent.gameObject);yield break;}
+                if(!view||request!=generation)yield break;if(!account.IsReady||account.AccessToken!=token){Destroy(view.parent.gameObject);yield break;}
                 if(req.result!=UnityEngine.Networking.UnityWebRequest.Result.Success){info.text="紀錄未能載入，請返回後重試";yield break;}
                 HistoryPage data;
                 try { data=Newtonsoft.Json.JsonConvert.DeserializeObject<HistoryPage>(req.downloadHandler.text); }
                 catch(Newtonsoft.Json.JsonException){data=null;}
                 if(data?.Rows==null){info.text="紀錄格式不符，請返回後重試";yield break;}
-                var rows=data.Rows.Where(r=>r!=null&&r.Valid&&r.Score>=0&&r.Score<=100&&!string.IsNullOrEmpty(r.Date)).ToArray();
-                var count=cloud?.games?.FirstOrDefault(g=>g.gameCode==LTCStatisticsCloud.Codes[game]);
-                info.text=Titles[game]+"　｜　"+(rows.Length==0?"尚無有效紀錄":(count!=null?"有效紀錄 "+count.completed+" 場　｜　":"")+"第 "+(page+1)+" 頁");
-                for(int i=0;i<Mathf.Min(4,rows.Length);i++){bands[i].gameObject.SetActive(true);var r=rows[i];lines[i,0].text=r.Date.Replace("-","/");lines[i,1].text=Mathf.RoundToInt(r.Duration/1000f)+" 秒";lines[i,2].text=r.Score.ToString("0.#")+" 分";}
+                var rows=data.Rows.Where(r=>r!=null&&!string.IsNullOrEmpty(r.Date)).Take(4).ToArray();
+                info.text=Titles[game]+" 雲端｜"+(rows.Length==0?"尚無紀錄":"第 "+(page+1)+" 頁");
+                for(int i=0;i<rows.Length;i++){
+                    bands[i].gameObject.SetActive(true);var r=rows[i];
+                    lines[i,0].text=r.Date.Replace("-","/");
+                    lines[i,1].text=Mathf.RoundToInt(r.Duration/1000f)+" 秒";
+                    var score=r.Valid && r.Score>=0 && r.Score<=100?r.Score.ToString("0.#")+" 分":"—";
+                    lines[i,2].text=(r.ScoringVersion=="5.0.0"?"V5 ":"舊版 ")+score+$"　+{r.RewardCoins} 幣";
+                }
                 prev.interactable=page>0;next.interactable=data.More;}}
         prev.onClick.AddListener(()=>{page--;Load();});next.onClick.AddListener(()=>{page++;Load();});Load();
     }
@@ -428,7 +461,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
         var key=LTC.Identity.PlayerIdentityService.Current.StableLocalPlayerKey;
         var sessions=CognitiveAssessmentService.GetStatisticsHistory()
             .Where(s=>s.anonymousUserId==key && s.gameId==GameIds[game] && s.result!=null &&
-                s.result.eligibleForTrend && s.result.validResponseCount>0 &&
+                CognitiveScoring.IsCurrentTrendEligible(s) && s.result.validResponseCount>0 &&
                 s.result.performanceScore>=0 && s.result.performanceScore<=100)
             .ToArray();
         var card=Panel(view,"本機詳情",new Color32(255,249,234,255),.012f,.012f,.988f,.988f);
@@ -459,7 +492,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
             }
             var session=sessions[index];var r=session.result;
             var end=DateTimeOffset.FromUnixTimeMilliseconds(session.endedAtUnixMs).ToLocalTime();
-            date.text=$"{end:yyyy/MM/dd HH:mm:ss}　任務指數 {r.performanceScore:0.#} / 100";
+            date.text=$"{end:yyyy/MM/dd HH:mm:ss}　{r.ScoreLabel}　"+(r.requiresReceipt?"預估金幣":"金幣")+$" +{r.coins}";
             values[0].text=$"有效 {r.validResponseCount}　排除 {r.excludedResponseCount}　漏答 {r.omissionCount}";
             values[1].text=$"成功 {r.correctCount}　錯誤 {r.incorrectCount}　練習 {r.practiceTrialCount}";
             string Sec(float ms)=>ms>0?(ms/1000f).ToString("0.00")+" 秒":"—";
@@ -477,7 +510,7 @@ public class LTCStatisticsPrototype : MonoBehaviour
                 values[2].text="最少步數達成率　"+(r.correctCount>0&&r.metrics?.Any(m=>m.key=="planning_optimal_solution_rate")==true?Metric("planning_optimal_solution_rate").ToString("0.#")+"%":"—");
                 values[3].text="首次操作前中位時間　"+Sec(Metric("planning_median_initial_thinking_time"));
             }
-            count.text=$"第 {index+1} / {sessions.Length} 場　｜　最近 500 筆中的有效場次";
+            count.text=$"第 {index+1} / {sessions.Length} 場　｜　近 500 筆中 V5 有效場次";
         }
         newer.onClick.AddListener(()=>{index--;Render();});
         older.onClick.AddListener(()=>{index++;Render();});
@@ -490,10 +523,19 @@ public class LTCStatisticsPrototype : MonoBehaviour
         chart.SetValues(values,new Color(.81f,.37f,.43f));
         int count=values.Count(v=>!float.IsNaN(v));
         summary.text=selectedGame<0?"全部遊戲":Titles[selectedGame];
-        var history=CognitiveAssessmentService.GetStatisticsHistory().Where(s=>(selectedGame<0||s.gameId==GameIds[selectedGame])&&DateTimeOffset.FromUnixTimeMilliseconds(s.endedAtUnixMs).UtcDateTime.Date>=DateTime.UtcNow.Date.AddDays(1-days)).ToList();
-        if(summaryValues!=null){summaryValues[0].text=count+" 天";summaryValues[1].text=history.Count+" 場";summaryValues[2].text=history.Where(s=>DateTimeOffset.FromUnixTimeMilliseconds(s.endedAtUnixMs).UtcDateTime.Date>=DateTime.UtcNow.Date.AddDays(-6)).Select(s=>DateTimeOffset.FromUnixTimeMilliseconds(s.endedAtUnixMs).UtcDateTime.Date).Distinct().Count()+" 天";}
+        var today=DateTime.UtcNow.AddHours(8).Date;
+        var history=V5Score.Comparable(CognitiveAssessmentService.GetStatisticsHistory(),GameIds[selectedGame])
+            .Where(s=>V5Score.Day(s.endedAtUnixMs)>=today.AddDays(1-days) && V5Score.Day(s.endedAtUnixMs)<=today).ToList();
+        int active=history.Select(s=>V5Score.Day(s.endedAtUnixMs)).Where(d=>d>=today.AddDays(-6)).Distinct().Count();
+        if(summaryValues!=null){summaryValues[0].text=count+" 天";summaryValues[1].text=history.Count+" 場";summaryValues[2].text=active+" 天";}
         rangeCaption.text=(days-1)+" 天前";
-        trendStatus.text=count==0?"尚無紀錄，完成遊戲後再來看看。":count==1?"目前只有一天紀錄，尚不足以觀察趨勢。":"個人遊戲表現紀錄；不同難度的結果請審慎比較。";
+        string level=history.Count>0 && history[0].result.level>0?$"第 {history[0].result.level} 關　":"";
+        string change="滿 10 場比較前後各 5 場";
+        if(history.Count>=10){
+            float Med(int skip)=>V5Score.Median(history.Skip(skip).Take(5).Select(s=>s.result.performanceScore));
+            change=$"前五場 {Med(5):0.#} → 近五場 {Med(0):0.#}（{Med(0)-Med(5):+0.#;-0.#;0} 分）";
+        }
+        trendStatus.text="V5 本機｜"+level+"每日中位數（台北）　"+(count==0?"尚無有效紀錄":change);
         for(int i=0;i<3;i++) pages[0].transform.Find("Range"+i).GetComponent<Image>().color=new[]{7,30,90}[i]==days?teal:colors[0];
     }
     RectTransform Panel(Transform parent,string name,Color color,float x,float y,float xx,float yy)

@@ -101,18 +101,21 @@ public sealed class SupermarketLevelSelection : MonoBehaviour
         StartLevel(SelectedIndex);
     }
 
-    public void ShowCompletion(float seconds = 0, int failures = 0)
+    public void ShowCompletion(float seconds = 0, int failures = 0, string rating = "")
     {
         int currentIndex = available.IndexOf(manager.CurrentLevel);
         if (currentIndex >= 0) LTCLevelSelection.MarkCleared(SupermarketLevelCatalog.ResourceName, manager.CurrentLevel);
         if (completionPanel == null) return;
         LTCReturnHomeButton.Hide();
         completionNextButton.interactable = currentIndex >= 0 && CanPlay(currentIndex + 1);
-        completionText.text = "時間：" + seconds.ToString("0.00") + " 秒\n失敗次數：" + failures;
+        completionText.text = rating + "\n時間：" + seconds.ToString("0.00") + " 秒\n失敗次數：" + failures;
         completionPanel.SetActive(true);
         openButton.gameObject.SetActive(false);
         if (pauseMenu != null && pauseMenu.pauseButton != null) pauseMenu.pauseButton.gameObject.SetActive(false);
     }
+
+    public bool HasNext => completionNextButton && completionNextButton.interactable;
+    public void ReplayLevel() { if (SelectedIndex >= 0) StartLevel(SelectedIndex); }
 
     public void PlayNextLevel()
     {

@@ -120,7 +120,11 @@ public partial class BreezeMeadow {
  bool blockedUI;
  void OnGUI(){
  if(Guest||!Application.isPlaying||!pets[0]||!album||album.IsOpen)return;
+ #if UNITY_WEBGL && !UNITY_EDITOR
+ if(!uiFont)uiFont=Resources.Load<Font>("SocialArt/RecapFont");
+ #else
  if(!uiFont)uiFont=Font.CreateDynamicFontFromOSFont(new[]{"Microsoft JhengHei","Noto Sans CJK TC","Arial"},28);
+ #endif
  float W=Screen.width,H=Screen.height,w=W/7,h=H*.092f;
  var style=new GUIStyle(GUI.skin.label){font=uiFont,fontSize=(int)Min(w*.165f,h*.43f),alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};
  style.normal.textColor=CUI(61,46,36);

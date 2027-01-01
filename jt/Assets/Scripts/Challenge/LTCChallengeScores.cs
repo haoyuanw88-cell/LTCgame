@@ -5,7 +5,8 @@ using LTC.Identity;
 public static class LTCChallengeScores
 {
     public static string CurrentPlayerKey => PlayerIdentityService.Current.StableLocalPlayerKey;
-    public static string PreferenceKey(string playerKey) => "LTC_ChallengeBest_v1_" + playerKey;
+    public static string PreferenceKey(string playerKey) => "LTC_ChallengeBest_v5_" + playerKey;
+    public static int LegacyBest(string playerKey) => PlayerPrefs.GetInt("LTC_ChallengeBest_v1_" + playerKey,0);
     public static int Best(string playerKey) => Mathf.Max(0, PlayerPrefs.GetInt(PreferenceKey(playerKey), 0));
     public static bool Record(int score, string playerKey)
     {

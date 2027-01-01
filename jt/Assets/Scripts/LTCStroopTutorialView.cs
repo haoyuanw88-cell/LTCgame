@@ -31,7 +31,7 @@ public static class LTCStroopTutorialView
         Example(card, 1, "紅 ≠ 藍", false, .035f, .335f);
         Example(card, 2, "藍 ＝ 藍", true, .35f, .65f);
         Example(card, 3, "黑 ≠ 紅", false, .665f, .965f);
-        Label(card, "Ignore Distractors", "忽略上面的字色，以及下面的字義", 28, .07f, .015f, .93f, .105f);
+        Label(card, "Ignore Distractors", "答對加 10 分，答錯扣 15 分。整局合計，最低 0 分。", 30, .07f, .015f, .93f, .105f);
 
         var button = Panel(card, "Close Tutorial", new Color(.88f, .32f, .26f), .02f, .89f, .075f, .985f);
         LTCWarmUi.Surface(button.GetComponent<Image>(), new Color(.88f, .32f, .26f));

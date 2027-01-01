@@ -20,7 +20,7 @@ public static class LTCStatisticsCloud
 
     internal sealed class RadarHistory
     {
-        readonly List<(int game,DateTimeOffset date,float score)> rows=new();
+        readonly List<(int game,DateTimeOffset date,float score,int level,string input)> rows=new();
         readonly HashSet<string> seen=new();
         public bool ReadPage(int game,string json)
         {
@@ -31,7 +31,8 @@ public static class LTCStatisticsCloud
             {
                 JToken Field(string name)=>row.GetValue(name,StringComparison.OrdinalIgnoreCase);
                 if(Field("Valid")?.Type!=JTokenType.Boolean) throw new FormatException();
-                if(!(bool)Field("Valid")) continue;
+                if(!(bool)Field("Valid") || (string)Field("ScoringVersion")!=CognitiveProtocolRegistry.ScoringVersion ||
+                    Field("Level")?.Type!=JTokenType.Integer || string.IsNullOrEmpty((string)Field("InputMethod"))) continue;
                 var number=Field("Score");
                 if(number==null || (number.Type!=JTokenType.Float && number.Type!=JTokenType.Integer)) continue;
                 float score=(float)number;
@@ -39,21 +40,26 @@ public static class LTCStatisticsCloud
                 if(!DateTimeOffset.TryParse((string)(Field("EndedAtUtc")??Field("Date")),System.Globalization.CultureInfo.InvariantCulture,
                     System.Globalization.DateTimeStyles.AssumeUniversal,out var date)) throw new FormatException();
                 string id=(string)Field("SessionId");
-                if(!string.IsNullOrWhiteSpace(id) && !seen.Add(id)) continue;
-                rows.Add((game,date,score));
+                if(string.IsNullOrWhiteSpace(id) || !seen.Add(id)) continue;
+                rows.Add((game,date,score,(int)Field("Level"),(string)Field("InputMethod")));
             }
             return (bool?)page.GetValue("More",StringComparison.OrdinalIgnoreCase)==true &&
-                rows.Count(r=>r.game==game)<5;
+                Comparable(game).Count()<5;
         }
 
+        IEnumerable<float> Comparable(int game)
+        {
+            var ordered=rows.Where(x=>x.game==game).OrderByDescending(x=>x.date).ToList();
+            return ordered.Where(x=>x.level==ordered[0].level && x.input==ordered[0].input).Take(5).Select(x=>x.score);
+        }
         public CognitiveProfile Profile()
         {
             var profile=new CognitiveProfile();
-            foreach(var group in rows.GroupBy(r=>RadarDomains[r.game]))
+            foreach(int game in new[]{0,1,2,3,4,6})
             {
-                var recent=group.OrderByDescending(r=>r.date).Take(5).ToList();
-                profile.domains.Add(new CognitiveDomainScore{domain=group.Key,
-                    score=Mathf.Round(recent.Average(r=>r.score)*10f)/10f,contributingSessions=recent.Count});
+                var recent=Comparable(game).ToList();
+                if(recent.Count>=3)profile.domains.Add(new CognitiveDomainScore{domain=RadarDomains[game],
+                    score=V5Score.Median(recent),contributingSessions=recent.Count});
             }
             return profile;
         }
@@ -69,7 +75,7 @@ public static class LTCStatisticsCloud
         bool Current()=>account.IsReady && account.PlayerId==owner && account.AccessToken==token &&
             account.SessionApiBaseUrl==url && PlayerIdentityService.ConfiguredApiBaseUrl==url;
         var history=new RadarHistory();
-        var pending=Enumerable.Range(0,games.Length).ToList();
+        var pending=new List<int>{0,1,2,3,4,6};
         // Fetch the same newest-first pages used by the single-game history screen.
         // Never combine a partial cloud response with local copies of those sessions.
         float deadline=Time.realtimeSinceStartup+25f;
@@ -81,7 +87,7 @@ public static class LTCStatisticsCloud
             {
                 foreach(int i in pending)
                 {
-                    var request=UnityWebRequest.Get(url+"/api/v1/player/game-history?game="+games[i]+"&page="+page);
+                    var request=UnityWebRequest.Get(url+"/api/v1/player/game-history?game="+games[i]+"&scoringVersion=5.0.0&page="+page);
                     requests.Add(i,request);
                     request.timeout=15;
                     request.redirectLimit=0;
@@ -115,12 +121,13 @@ public static class LTCStatisticsCloud
         public bool hasScore; public float score,median,percentile; public int[] bins;
     }
     [Serializable] public class Response {
-        public int days,completed,activeDays7; public string gameCode,startDate,endDate,dateBasis;
+        public int days,completed,activeDays7,level; public string scoringVersion,inputMethod,change;
+        public string gameCode,startDate,endDate,dateBasis;
         public GameCount[] games; public Point[] trend; public Cohort cohort;
     }
     public static readonly string[] Codes={"STP","ORD","SUM","CRD","PIP","SUP","QIZ","GOP"};
     public static string RequestPath(int days, int game) =>
-        "/api/v1/player/statistics?days=" + days + "&gameCode=" + (game < 0 ? "" : Codes[game]);
+        "/api/v1/player/statistics?scoringVersion=5.0.0&days=" + days + "&gameCode=" + (game < 0 ? "" : Codes[game]);
     public static IEnumerator Fetch(int days,int game,Action<Response,string> completed)
     {
         var identity=PlayerIdentityService.Current;
@@ -138,39 +145,9 @@ public static class LTCStatisticsCloud
             }
             Response value=null;try{value=JsonUtility.FromJson<Response>(request.downloadHandler.text);}catch(Exception){ }
             if(value==null||value.games==null||value.trend==null||value.cohort==null||value.days!=days){completed(null,"雲端統計格式不完整，請稍後重試。");yield break;}
-            IncludeCompletedHistory(value, game);
+            if(value.scoringVersion!=CognitiveProtocolRegistry.ScoringVersion){completed(null,"雲端未提供 V5 統計");yield break;}
             completed(value,null);
         }
     }
 
-    // Older uploads can have review-only scores. Fill missing chart days from this player's
-    // completed local history without replacing cloud averages or changing cohort eligibility.
-    public static void IncludeCompletedHistory(Response response, int game)
-    {
-        IncludeCompletedHistory(response, game, CognitiveAssessmentService.GetStatisticsHistory());
-    }
-
-    public static void IncludeCompletedHistory(Response response, int game, IEnumerable<CognitiveAssessmentSession> sessions)
-    {
-        DateTime start, end;
-        if (!DateTime.TryParseExact(response.startDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out start) ||
-            !DateTime.TryParseExact(response.endDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out end)) return;
-        var ids = new[] { "stroop_color_match", "number_order", "number_sum", "card_memory_battle",
-            "pipe_connection", "supermarket_shopping", "true_false_life_quiz", "gopher_reaction" };
-        var points = new List<Point>(response.trend ?? new Point[0]);
-        var existing = new HashSet<string>(points.Where(p => !float.IsNaN(p.score) && p.score >= 0 && p.score <= 100).Select(p => p.date));
-        var history = sessions.Where(s => s != null && s.completed && s.endedAtUnixMs > 0 && s.result != null &&
-            (game < 0 || game < ids.Length && s.gameId == ids[game]) &&
-            !float.IsNaN(s.result.performanceScore) && !float.IsInfinity(s.result.performanceScore) &&
-            s.result.performanceScore >= 0 && s.result.performanceScore <= 100);
-        foreach (var group in history.GroupBy(s => DateTimeOffset.FromUnixTimeMilliseconds(s.endedAtUnixMs).UtcDateTime.Date))
-        {
-            string date = group.Key.ToString("yyyy-MM-dd");
-            if (group.Key < start || group.Key > end || existing.Contains(date)) continue;
-            points.Add(new Point { date = date, score = group.Average(s => s.result.performanceScore) });
-        }
-        response.trend = points.OrderBy(p => p.date).ToArray();
-    }
 }

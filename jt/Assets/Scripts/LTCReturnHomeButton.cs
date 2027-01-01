@@ -123,6 +123,8 @@ public static class LTCReturnHomeButton
 
     private static Font CreateChineseFont()
     {
+        if (Application.platform == RuntimePlatform.WebGLPlayer)
+            return Resources.Load<Font>("SocialArt/RecapFont");
         return Font.CreateDynamicFontFromOSFont(
             new[]
             {

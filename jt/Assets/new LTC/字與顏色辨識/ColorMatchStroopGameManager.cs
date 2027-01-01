@@ -56,7 +56,8 @@ public class ColorMatchStroopGameManager : MonoBehaviour, ICognitiveGamePauseTar
     private float timeLeft;
     private float questionStartTime;
 
-    private int score = 0;
+    public static int RoundScore(int correct, int wrong) => Mathf.Max(0, correct * 10 - wrong * 15);
+    private int score => RoundScore(correctCount, wrongCount);
     private int correctCount = 0;
     private int wrongCount = 0;
     private int questionCount = 0;
@@ -71,7 +72,6 @@ public class ColorMatchStroopGameManager : MonoBehaviour, ICognitiveGamePauseTar
     private readonly int[] conditionBlockOrder = { 0, 1, 2, 3 };
     private float pauseCheckpointTimeLeft;
     private int pauseCheckpointTrialCount;
-    private int pauseCheckpointScore;
     private int pauseCheckpointCorrectCount;
     private int pauseCheckpointWrongCount;
     private GameObject tutorialView;
@@ -110,7 +110,6 @@ public class ColorMatchStroopGameManager : MonoBehaviour, ICognitiveGamePauseTar
         randomSeed = Random.Range(int.MinValue, int.MaxValue);
         Random.InitState(randomSeed);
         assessmentSessionId = CognitiveAssessmentService.BeginGame("stroop_color_match", CognitiveProtocolRegistry.ProtocolVersion);
-        score = 0;
         correctCount = 0;
         wrongCount = 0;
         questionCount = 0;
@@ -326,18 +325,11 @@ private void BindResultReturnButton()
 
         if (isAnswerCorrect)
         {
-            score += scorePerCorrect;
             correctCount++;
         }
         else
         {
-            score -= wrongPenalty;
             wrongCount++;
-
-            if (score < 0)
-            {
-                score = 0;
-            }
         }
 
         SavePauseCheckpoint();
@@ -349,7 +341,6 @@ private void BindResultReturnButton()
     {
         pauseCheckpointTimeLeft = timeLeft;
         pauseCheckpointTrialCount = CognitiveAssessmentService.GetTrialCheckpoint(assessmentSessionId);
-        pauseCheckpointScore = score;
         pauseCheckpointCorrectCount = correctCount;
         pauseCheckpointWrongCount = wrongCount;
     }
@@ -359,7 +350,6 @@ private void BindResultReturnButton()
         if (!isGameRunning) return;
         CognitiveAssessmentService.RollbackToTrialCheckpoint(assessmentSessionId, pauseCheckpointTrialCount);
         timeLeft = pauseCheckpointTimeLeft;
-        score = pauseCheckpointScore;
         correctCount = pauseCheckpointCorrectCount;
         wrongCount = pauseCheckpointWrongCount;
 
@@ -409,8 +399,6 @@ private void BindResultReturnButton()
             });
         }
 
-        earnedCoins = correctCount * coinPerCorrect + score / coinPerScoreUnit;
-        CoinData.AddCoins(earnedCoins);
 
         float matchAvg = Average(matchReactionTimes);
         float mismatchAvg = Average(mismatchReactionTimes);
@@ -420,6 +408,7 @@ private void BindResultReturnButton()
             CognitiveDomain.AttentionInhibitoryControl,
             interference * 1000f,
             1f, score);
+        earnedCoins = cognitiveResult.coins;
 
         if (resultPanel != null)
         {
@@ -439,7 +428,7 @@ private void BindResultReturnButton()
             "反應速度\n相同題  " + matchAvg.ToString("F2") + " 秒\n不同題  " + mismatchAvg.ToString("F2") + " 秒\n" +
             "干擾差值  " + interference.ToString("F2") + " 秒";
         if (resultNoteText != null) resultNoteText.text =
-            "注意力與抑制控制｜本次任務指數 " + cognitiveResult.performanceScore.ToString("F0") + "/100\n" + cognitiveResult.dataQualityNote;
+            "注意力與抑制控制｜" + cognitiveResult.ScoreLabel + "\n" + cognitiveResult.dataQualityNote;
     }
 
     float Average(List<float> values)

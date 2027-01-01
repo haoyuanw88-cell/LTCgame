@@ -37,7 +37,7 @@ using System.Reflection;
 using LTCCognitiveAssessment;
 
 var existing = typeof(CognitiveScoringScientificValidityChecks).GetMethods(BindingFlags.Static | BindingFlags.NonPublic)
-    .Where(method => method.Name.StartsWith("Verify") && method.Name != "VerifyAfterScriptReload").ToArray();
+    .Where(method => method.Name.StartsWith("Verify") && method.Name != "VerifyAfterScriptReload" && method.Name != "VerifyBatch").ToArray();
 foreach (var method in existing) {
     method.Invoke(null, null);
     Console.WriteLine($"PASS existing: {method.Name}");
@@ -55,49 +55,86 @@ void Check(string label, double actual, double expected) {
         throw new Exception($"{label}: expected {expected}, got {actual}");
     Console.WriteLine(FormattableString.Invariant($"PASS observation: {label} = {actual:F3}"));
 }
-float Metric(CognitiveGameResult value, string key) => value.metrics.Single(metric => metric.key == key).value;
 
 var stroop = Score("stroop_color_match", Enumerable.Range(1, 12).Select(i => i <= 6
     ? Trial(i, TrialOutcome.Correct, 600, condition: "low_conflict")
     : Trial(i, TrialOutcome.Incorrect, 900, condition: "high_conflict")).ToArray());
-Check("STP no correct high-conflict observations uses fallback", stroop.primaryOutcome, -250);
-Check("STP missing high median encoded as zero", Metric(stroop, "high_interference_median_rt"), 0);
-Check("STP missing high median encoded as zero ratio", Metric(stroop, "interference_ratio"), 0);
-Check("STP still trend eligible", stroop.eligibleForTrend ? 1 : 0, 1);
+Check("STP no fallback",stroop.metrics.Count(m=>m.key=="stroop_rt_interference" || m.key=="interference_ratio"),0);
+Check("STP accuracy plus speed and stability",stroop.performanceScore,70);
+var rounds = Enumerable.Range(1,3).Select(i=>Trial(i,TrialOutcome.Correct,4200,"round_summary")).ToArray();
+var clicks = Enumerable.Range(1,12).Select(i=>Trial(10+i,i<=10?TrialOutcome.Correct:TrialOutcome.Incorrect,300)).ToArray();
+for(int i=0;i<3;i++){rounds[i].stimulusCount=i==0?4:3;rounds[i].roundIndex=i;}
+for(int i=0;i<12;i++) clicks[i].roundIndex=i%3;
+Check("ORD 10 of 12; 1260ms per target",Score("number_order",rounds.Concat(clicks).ToArray()).performanceScore,87.4);
+Check("ORD missing completion",Score("number_order",Trial(1,TrialOutcome.Omitted,9000,"round_summary")).hasScore?1:0,0);
+foreach(var t in rounds){t.minimumActionCount=2;t.actionCount=2;t.reactionTimeMs=t.roundElapsedMs=2000;}
+rounds[0].actionCount=4;
+Check("SUM efficiency",Score("number_sum",rounds).performanceScore,94.2);
+var pipe=Trial(1,TrialOutcome.Correct,40000,"round_summary");
+pipe.minimumActionCount=10;pipe.actionCount=15;
+Check("PIP 15 vs 10",Score("pipe_connection",pipe).performanceScore,82.7);
+pipe.minimumActionCount=-1;
+Check("PIP no known optimum",Score("pipe_connection",pipe).hasScore?1:0,0);
+var shop=Trial(1,TrialOutcome.Correct,15000,"round_summary");
+shop.actionCount=7;shop.errorCount=2;shop.stimulusCount=5;
+Check("SUP two wrong purchases",Score("supermarket_shopping",shop).performanceScore,87.1);
+var pairs=Enumerable.Range(1,3).Select(i=>Trial(i,i==1?TrialOutcome.Incorrect:TrialOutcome.Correct,1000)).ToArray();
+foreach(var t in pairs)t.difficulty=4;
+Check("CRD unknown pair opportunity",Score("card_memory_battle",pairs).hasScore?1:0,0);
+pairs[1].knownPair=true;
+Check("CRD known pair recall",Score("card_memory_battle",pairs).performanceScore,86.7);
+var events=Enumerable.Range(1,5).Select(i=>Trial(i,i<=2?TrialOutcome.Correct:i==3?TrialOutcome.Incorrect:TrialOutcome.Omitted,250)).ToArray();
+events[2].errorType="bomb_hit";events[3].errorType="bomb_avoided";events[4].errorType="missed_visible_mole";
+Check("GOP targets shots latency inhibition",Score("gopher_reaction",events).performanceScore,70.8);
+var quiz=Enumerable.Range(1,10).Select(i=>Trial(i,i<=8?TrialOutcome.Correct:TrialOutcome.Incorrect,3000)).ToArray();
+quiz[0].usedHint=quiz[1].usedHint=true;
+Check("QIZ assisted",Score("true_false_life_quiz",quiz).performanceScore,78);
 
-var ord = Score("number_order", Trial(1, TrialOutcome.Correct, 5000, "round_summary"),
-    Trial(2, TrialOutcome.Correct, 8000, "round_summary"), Trial(3, TrialOutcome.Omitted, 9000, "round_summary"));
-Check("ORD sum of completed times", ord.primaryOutcome, 13000);
-Check("ORD generic completion uses answered rounds", Metric(ord, "completion_rate"), 200d / 3);
-var none = Score("number_order", Enumerable.Range(1, 3)
-    .Select(i => Trial(i, TrialOutcome.Omitted, 9000, "round_summary")).ToArray());
-Check("ORD no completed paths reports zero completion time", none.primaryOutcome, 0);
-
-var sum = Score("number_sum", Trial(1, TrialOutcome.Correct, 4000, "round_summary"),
-    Trial(2, TrialOutcome.Incorrect, 6000, "round_summary"), Trial(3, TrialOutcome.Omitted, 8000, "round_summary"));
-Check("SUM answered round completion metric", Metric(sum, "completion_rate"), 200d / 3);
-Check("SUM actual round completion metric", Metric(sum, "planning_round_completion_rate"), 100d / 3);
-Check("SUM display index rounds completed", sum.performanceScore, 33.3);
-
-foreach (var game in new[] { "pipe_connection", "supermarket_shopping" }) {
-    Check($"{game} faster completion task index", Score(game, Trial(1, TrialOutcome.Correct, 12000, "round_summary")).performanceScore, 100);
-    Check($"{game} slower completion task index", Score(game, Trial(1, TrialOutcome.Correct, 90000, "round_summary")).performanceScore, 100);
+CognitiveAssessmentSession Session(int id,float score,int level=1)=>new(){
+    gameId="number_order",sessionId=id.ToString(),anonymousUserId="test",completed=true,endedAtUnixMs=id,
+    taskVersion="5.0.0",result=new(){hasScore=true,eligibleForTrend=true,scoringVersion="5.0.0",level=level,performanceScore=score}};
+var rows=new[]{Session(1,65),Session(2,90),Session(3,70)};
+Check("radar two insufficient",CognitiveScoring.BuildProfile("test",rows.Take(2).ToList()).domains.Count,0);
+Check("radar median",CognitiveScoring.BuildProfile("test",rows.ToList()).domains.Single().score,70);
+Check("new level",V5Score.Comparable(rows.Append(Session(4,99,2)),"number_order").Count(),1);
+Check("first 65",V5Score.Reward(rows[0],Array.Empty<CognitiveAssessmentSession>()),10);
+Check("record 90",V5Score.Reward(rows[1],rows.Take(1)),18);
+Check("record daily cap",V5Score.Reward(Session(5,100),rows),13);
+Check("duplicate",V5Score.Reward(rows[2],rows),0);
+foreach(var threshold in new[]{(59.9f,8),(60f,10),(69.9f,10),(70f,12),(80f,14),(89.9f,14),(90f,16),(100f,16)})
+    Check($"first score {threshold.Item1}",V5Score.Reward(Session(9,threshold.Item1),Array.Empty<CognitiveAssessmentSession>()),threshold.Item2);
+var another=Session(20,95);another.anonymousUserId="other";
+Check("other account neither bonus nor prior",V5Score.Reward(another,rows),16);
+var old=Session(60,100);old.result.scoringVersion="4.0.0";old.taskVersion="4.0.0";
+Check("exclude old version",V5Score.Comparable(rows.Append(old),"number_order").Count(),3);
+Check("Taipei tomorrow",V5Score.Reward(Session(57600000,50),rows),8);
+var monday=new DateTime(2026,12,28);
+var weekRows=new[]{Session(1,80),Session(2,80),Session(3,80),Session(4,80),Session(5,80,2),Session(6,80)};
+for(int i=0;i<weekRows.Length;i++){
+    weekRows[i].endedAtUnixMs=new DateTimeOffset(monday,TimeSpan.FromHours(8)).ToUnixTimeMilliseconds()+i-1;
+    weekRows[i].result.arcadePoints=new[]{990,10,20,20,900,40}[i];
 }
-var card = Score("card_memory_battle", Trial(1, TrialOutcome.Correct, 1200), Trial(2, TrialOutcome.Incorrect, 1400),
-    Trial(3, TrialOutcome.Correct, 1600), Trial(4, TrialOutcome.Incorrect, 1000, "summary"));
-Check("CRD excludes battle summary from pair accuracy", card.performanceScore, 66.7);
-
-var gopher = Score("gopher_reaction", Trial(1, TrialOutcome.Correct, 500), Trial(2, TrialOutcome.Incorrect, 600),
-    Trial(3, TrialOutcome.Correct, 750), Trial(4, TrialOutcome.Omitted, 1500), Trial(5, TrialOutcome.Omitted, 1500));
-Check("GOP hit rate among actions", gopher.accuracy * 100, 200d / 3);
-Check("GOP task index includes omissions", gopher.performanceScore, 40);
-
-var quiz = Enumerable.Range(1, 10).Select(i => Trial(i, i <= 8 ? TrialOutcome.Correct : TrialOutcome.Incorrect, 3000)).ToArray();
-quiz[0].exclusionReason = "assistant_hint_shown";
-quiz[1].exclusionReason = "assistant_hint_shown";
-Check("QIZ game result counts hinted answers", quiz.Count(t => t.outcome == TrialOutcome.Correct), 8);
-Check("QIZ task index excludes hinted answers", Score("true_false_life_quiz", quiz).performanceScore, 75);
-
+weekRows[5].result.eligibleForTrend=false;
+Check("weekly Monday bounds level quality",V5Score.Week(weekRows,"number_order",1,monday).Count,3);
+Check("weekly tie high",V5Score.Week(weekRows,"number_order",1,monday)[1],20);
+foreach(var x in weekRows)x.gameId="pipe_connection";
+Check("weekly fewest steps",V5Score.Week(weekRows,"pipe_connection",1,monday)[0],10);
+foreach(var x in weekRows)x.gameId="card_memory_battle";
+weekRows[1].result.arcadePoints=-1;
+Check("weekly victories only",V5Score.Week(weekRows,"card_memory_battle",1,monday)[0],20);
+pairs[2].roundIndex=2;
+Check("CRD counts two boards",Score("card_memory_battle",pairs).performanceScore,79.2);
+Check("radar excludes shopping",CognitiveScoring.BuildProfile("test",rows.Select(x=>{x.gameId="supermarket_shopping";return x;}).ToList()).domains.Count,0);
+Check("pipe one turn",PipeMinimum.Solve(new[]{17,10,36},3),1);
+Check("pipe locked",PipeMinimum.Solve(new[]{17,74,36},3),-1);
+Check("pipe wrong colour",PipeMinimum.Solve(new[]{17,10,164},3),-1);
+var expectedMin=new[]{0,7,4,4,2,3,3,3,2,7,8,6,6,11,10,8};
+foreach(var line in System.IO.File.ReadLines("levels.txt")){
+    var a=line.Split(' ').Select(int.Parse).ToArray();
+    int min=PipeMinimum.Solve(a.Skip(2).ToArray(),a[1]);
+    Check($"Pipe {a[0]} minimum",min,expectedMin[a[0]]);
+    if(min<=0)throw new Exception("Missing optimum");
+}
 var rush = new LTCChallengeRun(7);
 for (int i = 0; i < rush.EnemyMaxHealth - 1; i++) rush.Resolve(true);
 float multiplier = rush.Multiplier;
@@ -107,8 +144,6 @@ rush.SpawnEnemy();
 rush.Resolve(false);
 Check("RUSH failure resets multiplier", rush.Multiplier, 1);
 
-Check("All-games mean day 1, same selected-game result", new[] { 60, 60 }.Average(), 60);
-Check("All-games mean day 2, adds unrelated 100-point completion", new[] { 60, 100 }.Average(), 80);
 """
 
 
@@ -122,6 +157,24 @@ def main():
 
     with TemporaryDirectory(prefix="ltc-scoring-") as temporary:
         work = Path(temporary)
+        pipe = (ROOT / "Assets/FreeNet/PipeManager.cs").read_text(encoding="utf-8-sig")
+        (work / "Pipe.cs").write_text(pipe[pipe.index("public static class PipeMinimum"):], encoding="utf-8")
+        import re
+        layouts = []
+        for idx in range(1,16):
+            asset = next((ROOT/"Assets").rglob(f"PipeLevel{idx}.asset")).read_text(encoding="utf-8-sig")
+            parts = asset.split("  - displayName:")
+            def prop(part,key):
+                return re.search(r"^ +"+key+r": (.+)$",part,re.M)[1]
+            h = int(prop(parts[0],"height"))
+            tiles = [0]*(h*int(prop(parts[0],"width")))
+            for piece in parts[1:]:
+                x,y = (int(prop(piece,key)) for key in ("x","y"))
+                mask = sum(v<<i for i,v in enumerate(bytes.fromhex(prop(piece,"openings"))))
+                flags = sum(int(prop(piece,key))<<(4+i) for i,key in enumerate(("isStartingPipe","isEndingPipe","isRotationLocked")))
+                tiles[x*h+y] = mask | flags | (128 if prop(piece,"pipeColor")=="2" else 0)
+            layouts.append(" ".join(map(str,[idx,h]+tiles)))
+        (work/"levels.txt").write_text(chr(10).join(layouts))
         (work / "Scoring.cs").write_text(scoring, encoding="utf-8")
         (work / "UnityHelpers.cs").write_text(UNITY_HELPERS, encoding="utf-8")
         (work / "Program.cs").write_text(CHECKS, encoding="utf-8")

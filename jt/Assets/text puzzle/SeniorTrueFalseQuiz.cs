@@ -318,6 +318,13 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
     private AudioSource bgmSource;
     // ============================
 
+#if UNITY_EDITOR
+    // Keep Play Mode model failures isolated from the player's saved selection.
+    private string localModelName = null;
+    private string ReplyModel => localModelName ?? LTCOllamaBootstrap.SelectedModelName;
+#else
+    private string ReplyModel => LTCOllamaBootstrap.SelectedModelName;
+#endif
     private TMP_Text headerText;
     private TMP_Text scoreText;
     private TMP_Text questionText;
@@ -774,7 +781,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         string[] previous = recentAssistantPhrasings.ToArray();
         var payload = new LocalChatRequest
         {
-            model = LTCOllamaBootstrap.SelectedModelName,
+            model = ReplyModel,
             options = new LocalChatOptions { num_predict = 128, temperature = .4f },
             messages = new[]
             {
@@ -948,17 +955,6 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         falseButton.gameObject.SetActive(false);
         restartButton.gameObject.SetActive(true);
         CompleteAssessment();
-        Button homeButton = LTCReturnHomeButton.Show();
-        SetAnswerButtonBounds((RectTransform)homeButton.transform, .64f);
-        ApplyAnswerButtonStyle(homeButton, falseButtonSprite);
-        Transform originalLabel = homeButton.transform.Find("Label");
-        originalLabel.gameObject.SetActive(false);
-        if (homeButton.transform.Find("Quiz Home Label") == null)
-        {
-            CreateText((RectTransform)homeButton.transform, "Quiz Home Label", "返回首頁", 44,
-                new Vector2(.12f, .17f), new Vector2(.88f, .83f));
-            LTCLocalizedText.BindTree(homeButton.transform);
-        }
     }
 
     private void RecordAnswerTrial(Question question, bool playerAnswer, bool isCorrect)
@@ -983,7 +979,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
             expectedAnswer = question.Answer ? "true" : "false",
             userAnswer = playerAnswer ? "true" : "false",
             outcome = isCorrect ? TrialOutcome.Correct : TrialOutcome.Incorrect,
-            exclusionReason = questionHintShown ? "assistant_hint_shown" : null,
+            usedHint = questionHintShown,
             reactionTimeMs = Mathf.RoundToInt(Mathf.Max(0f, Time.time - questionStartTime) * 1000f),
             errorType = isCorrect ? "" : "knowledge_or_comprehension_error"
         });
@@ -1002,7 +998,14 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
             CognitiveDomain.Language,
             0f,
             questions.Count);
+        LTCLocalizedText.Set(feedbackText, result.ScoreLabel + $"　金幣 +{result.coins}");
         string feedback = GetAssistantFeedback(result);
+        var independent = result.metrics.Find(x=>x.key=="independent");
+        string rate = independent==null?"—":$"{independent.value:0.#}%";
+        MeadowUI.Result(7,$"答對 {score} / {questions.Count} 題　金幣 +{result.coins}",result,0,
+            $"答對　{score} 題|包含看過提示後答對的題目。"+feedback,
+            $"無提示正答　{rate}|未用提示且答對的題數除以有效題數。",
+            $"有效作答　{result.correctCount+result.incorrectCount} 題|通過時間和品質篩選的已答題。");
         pendingAssistantSpeech = null;
         CancelLocalReply();
         ScheduleAssistantSpeech(() =>
@@ -1066,7 +1069,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
             correctStreak = correctStreak,
             incorrectStreak = incorrectStreak
         });
-        string model = LTCOllamaBootstrap.SelectedModelName;
+        string model = ReplyModel;
         string cacheKey = model + "\n" + gameContext + "\n" + context + "\n" +
             string.Join("／", candidates.Select(candidate => candidate.Mandarin));
         if (localReplyCache.TryGetValue(cacheKey, out string cached))
@@ -1252,7 +1255,7 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
             if (result == null || result.trialCount != QuestionsPerGame)
                 return "這局作答紀錄不完整，先保留遊玩結果。";
             if (result.validResponseCount < CognitiveProtocolRegistry.Get(QuizGameId).MinimumValidTrials)
-                return "這局扣除提示或無效作答後，不足八題，先保留遊玩結果。";
+                return "這局扣除無效作答後，不足八題，先保留遊玩結果。";
             return "這局未通過紀錄品質或版本檢查，先保留遊玩結果。";
         }
         if (assessmentPlayerId != CognitiveAssessmentService.CurrentUserId)
@@ -1291,31 +1294,31 @@ public class SeniorTrueFalseQuiz : MonoBehaviour, ICognitiveGamePauseTarget
         float baseline = previousScores.Skip(1).OrderBy(score => score).ElementAt(1);
         const float percentagePoints = 20f;
         if (currentScore <= baseline - percentagePoints && previousScores[0] <= baseline - percentagePoints)
-            return "最近兩局的正確率比先前低，沒關係，照自己的步調慢慢練習。";
+            return "最近兩局的表現分數比先前低，沒關係，照自己的步調慢慢練習。";
         if (currentScore >= baseline + percentagePoints && previousScores[0] >= baseline + percentagePoints)
-            return "最近兩局的正確率比先前高，練習有進步，繼續加油！";
+            return "最近兩局的表現分數比先前高，練習有進步，繼續加油！";
 
         float[] ordered = previousScores.OrderBy(score => score).ToArray();
         float previousMedian = (ordered[1] + ordered[2]) / 2f;
         if (currentScore <= previousMedian - percentagePoints)
-            return "這局的正確率比前幾局低一些，別灰心，下次再慢慢試試。";
+            return "這局的表現分數比前幾局低一些，別灰心，下次再慢慢試試。";
         if (currentScore >= previousMedian + percentagePoints)
-            return "這局的正確率比前幾局高，表現有進步，繼續加油！";
+            return "這局的表現分數比前幾局高，表現有進步，繼續加油！";
 
         float[] recent = new[] { currentScore, previousScores[0], previousScores[1] };
         if (recent.All(score => score >= 80f))
-            return "最近三局的正確率都在八成以上，表現很好，繼續保持！";
+            return "最近三局的表現分數都在 80 分以上，表現很好，繼續保持！";
         if (recent.All(score => score < 60f))
             return "最近三局還有不少題目可以練習，別灰心，我們一起繼續努力！";
         if (recent.Max() - recent.Min() >= percentagePoints)
-            return "最近三局的正確率有高有低，照自己的步調，繼續練習就好。";
-        return "最近三局的正確率差距不大，謝謝你持續練習，繼續加油！";
+            return "最近三局的表現分數有高有低，照自己的步調，繼續練習就好。";
+        return "最近三局的表現分數差距不大，謝謝你持續練習，繼續加油！";
     }
 
     private static bool IsComparable(CognitiveGameResult result)
     {
-        // Use the scoring protocol's quality gate; hinted trials remain excluded from the score.
-        return result != null && result.eligibleForTrend && result.dataQualityPassed &&
+        // Use the scoring protocol's quality gate; hints only affect independent answers.
+        return result != null && result.scoringVersion == CognitiveProtocolRegistry.ScoringVersion && result.hasScore && result.eligibleForTrend && result.dataQualityPassed &&
             result.validResponseCount >= CognitiveProtocolRegistry.Get(QuizGameId).MinimumValidTrials &&
             result.validResponseCount <= QuestionsPerGame &&
             result.trialCount == QuestionsPerGame && result.performanceScore >= 0f &&

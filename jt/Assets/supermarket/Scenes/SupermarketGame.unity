@@ -9579,7 +9579,7 @@ GameObject:
   - component: {fileID: 944667055}
   - component: {fileID: 944667056}
   m_Layer: 0
-  m_Name: 88dce8c5-abc8-4ab0-8cb1-70983c8a0a92_0
+  m_Name: ShoppingTutorialWatercolor
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -9649,7 +9649,7 @@ SpriteRenderer:
   m_SortingLayer: 0
   m_SortingOrder: 201
   m_MaskInteraction: 0
-  m_Sprite: {fileID: 105658860788007025, guid: 64dabdc418a73754da0886e3f429f751, type: 3}
+  m_Sprite: {fileID: 105658860788007026, guid: 87d351b249824215b345af07d2c83d48, type: 3}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
   m_FlipX: 0
   m_FlipY: 0

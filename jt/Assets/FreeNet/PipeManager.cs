@@ -53,6 +53,8 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
 
     // 內部數據變數
     private int moveCount = 0;
+    private int minimumMoves;
+    private CognitiveGameResult resultV5;
     private float elapsedTime = 0f;
     private GameObject tutorialBackground;
     private LTCIllustratedTutorialView tutorialView;
@@ -186,6 +188,20 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
                 Debug.LogError($"[座標錯誤] 水管 {p.name} 在 ({p.x}, {p.y})，超出範圍或為負數！請移動它。");
             }
         }
+        // Snapshot the real initial layout, including locks. No scene objects enter the search.
+        var tiles = new int[width*height];
+        foreach (var pipe in allPipes)
+        {
+            if (!pipe) continue;
+            int tile = 0;
+            for (int d=0; d<4; d++) if (pipe.openings[d]) tile |= 1<<d;
+            if (pipe.isStartingPipe) tile |= 16;
+            if (pipe.isEndingPipe) tile |= 32;
+            if (pipe.IsRotationLocked()) tile |= 64;
+            if (PipeLevelUtility.NormalizeFlowColor(pipe.pipeColor)==PipeFlowColor.Red) tile |= 128;
+            tiles[pipe.x*height+pipe.y] = tile;
+        }
+        minimumMoves = PipeMinimum.Solve(tiles, height);
     }
 
     private void ShowEndpointHint()
@@ -427,10 +443,22 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
 
     void WinGame()
     {
+        if (isGameOver) return;
         StartAssessmentIfNeeded();
         isGameOver = true;
         CompleteAssessment();
         if (myAudioSource != null && winSound != null) myAudioSource.PlayOneShot(winSound);
+        if (levelSelection != null)
+        {
+            levelSelection.ShowCompletion(false);
+            int tier = levelSelection.SelectedIndex + 1;
+            MeadowUI.Celebrate($"第 {tier} 關成功接通！", $"{moveCount} 步完成　用時 {elapsedTime:0.0} 秒", () =>
+            {
+                if (this && isGameOver && levelSelection && !levelSelection.IsOpen) ShowResults();
+            });
+            return;
+        }
+        ShowResults();
         
         // ⭐ 新增：過關時計算最終時間並顯示在結算畫面上
         if (winResultText != null)
@@ -439,19 +467,15 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
             int seconds = Mathf.FloorToInt(elapsedTime % 60f);
             string timeStr = string.Format("{0:00}:{1:00}", minutes, seconds);
             
-            winResultText.text = levelSelection != null
-                ? $"步數：{moveCount}\n時間：{timeStr}"
-                : $"過關！\nMOVES: {moveCount}\nTIME: {timeStr}";
+            winResultText.text = $"過關！\n步數：{moveCount}\n時間：{timeStr}";
         }
 
         if (winUI != null) {
             winUI.SetActive(true);
-            if (levelSelection != null) winUI.transform.localScale = Vector3.one;
-            else StartCoroutine(PopUpEffect(winUI.transform));
+            StartCoroutine(PopUpEffect(winUI.transform));
         }
 
-        if (levelSelection != null) levelSelection.ShowCompletion();
-        else LTCReturnHomeButton.Show();
+        LTCReturnHomeButton.Show();
     }
 
     private void CompleteAssessment()
@@ -478,14 +502,19 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
             outcome = TrialOutcome.Correct,
             reactionTimeMs = Mathf.RoundToInt(elapsedTime * 1000f),
             roundElapsedMs = Mathf.RoundToInt(elapsedTime * 1000f),
-            actionCount = moveCount
+            actionCount = moveCount,
+            minimumActionCount = minimumMoves
         });
-        CognitiveAssessmentService.CompleteGame(
+        resultV5 = CognitiveAssessmentService.CompleteGame(
             assessmentSessionId,
             CognitiveDomain.VisuospatialAbility,
             0f,
             moveCount,moveCount,levelSelection?levelSelection.SelectedIndex+1:0);
-        MeadowUI.Result(5,"水管接通！",null,levelSelection?levelSelection.SelectedIndex+1:0,$"步數　{moveCount} 步|旋轉水管的總步數，同一關卡步數較少代表操作較精簡。",$"用時　{elapsedTime:0.0} 秒|從開始到接通的遊戲時間，包含觀察與操作。");
+    }
+
+    private void ShowResults()
+    {
+        MeadowUI.Result(5,$"接通！ 金幣 +{resultV5.coins}",resultV5,levelSelection?levelSelection.SelectedIndex+1:0,$"步數　{moveCount} 步|旋轉水管的總步數，同一關卡步數較少代表操作較精簡。",$"用時　{elapsedTime:0.0} 秒|從開始到接通的遊戲時間，包含觀察與操作。");
     }
 
     IEnumerator PopUpEffect(Transform target)
@@ -785,5 +814,64 @@ public class PipeManager : MonoBehaviour, ICognitiveGamePauseTarget
         Vector3 worldPosition = mainCamera.ScreenToWorldPoint(new Vector3(screenPosition.x, screenPosition.y, -mainCamera.transform.position.z));
         worldPosition.z = spriteRenderer.bounds.center.z;
         return spriteRenderer.bounds.Contains(worldPosition);
+    }
+}
+
+// Enumerate only orientations reached by a flow frontier. Unvisited tiles cannot
+// affect the solution and cost zero. Replay the same FIFO colour priority as CheckConnections.
+public static class PipeMinimum
+{
+    public static int Solve(int[] tiles, int height)
+    {
+        int n = tiles.Length, best = int.MaxValue, visits = 0;
+        var masks = new int[n];
+        var queue = new int[n];
+        var flow = new int[n];
+        int[] offset = {1,height,-1,-height};
+        for (int i=0;i<n;i++)
+            masks[i] = (tiles[i]&112)!=0 || (tiles[i]&15)==0 ? tiles[i]&15 : -1;
+
+        void Search(int cost)
+        {
+            if (cost>=best || ++visits>2000000) return;
+            int tail=0;
+            for (int i=0;i<n;i++)
+            {
+                flow[i]=0;
+                if ((tiles[i]&16)==0) continue;
+                queue[tail++]=i;
+                flow[i]=1+(tiles[i]>>7);
+            }
+            for (int k=0;k<tail;k++)
+            {
+                int a=queue[k];
+                for (int d=0;d<4;d++)
+                {
+                    if ((masks[a]&(1<<d))==0 || (d==0 && a%height==height-1) || (d==2 && a%height==0)) continue;
+                    int b=a+offset[d];
+                    if (b<0 || b>=n || flow[b]!=0) continue;
+                    if (masks[b]<0)
+                    {
+                        int original=tiles[b]&15, mask=original;
+                        for (int turn=0;turn<4;turn++)
+                        {
+                            masks[b]=mask;
+                            Search(cost+turn);
+                            mask=((mask<<1)&15)|(mask>>3);
+                            if (mask==original) break;
+                        }
+                        masks[b]=-1;
+                        return;
+                    }
+                    if ((masks[b]&(1<<(d^2)))==0 || ((tiles[b]&32)!=0 && flow[a]!=1+(tiles[b]>>7))) continue;
+                    flow[b]=flow[a];
+                    queue[tail++]=b;
+                }
+            }
+            for (int i=0;i<n;i++) if ((tiles[i]&32)!=0 && flow[i]==0) return;
+            best=cost;
+        }
+        Search(0);
+        return visits>2000000 || best==int.MaxValue ? -1 : best;
     }
 }

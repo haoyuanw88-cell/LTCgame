@@ -44,6 +44,7 @@ namespace LTCCognitiveAssessment
         public long occurredAtUnixMs;
         public string errorType;
         public string exclusionReason;
+        public bool knownPair, usedHint;
         public bool isPractice;
         public bool timedOut;
         public float frameRate;
@@ -87,6 +88,12 @@ namespace LTCCognitiveAssessment
         public string primaryOutcomeUnit;
         public float difficultyReached;
         public float performanceScore;
+        public int level, coins, arcadePoints;
+        public string localSessionId;
+        public bool requiresReceipt;
+        [NonSerialized] public bool credited;
+        public bool hasScore, recordBonus;
+        public string ScoreLabel => hasScore ? $"V5 表現 {performanceScore:0.#} 分" : "V5 資料不足";
         public bool dataQualityPassed;
         public bool eligibleForTrend;
         public string interpretationLevel;

@@ -5,10 +5,9 @@ public static class CoinData
 {
     private const string CoinKey = "TotalCoins";
 
-    // Temporary test switch requested for blind-box testing.
-    // Set this to false to restore the saved wallet.
-    public const bool FixedTestBalanceEnabled = true;
-    public const int FixedTestBalance = 100;
+    // Keep the original offline wallet. Server balances are isolated per signed-in player.
+    static string WalletKey => LTC.Identity.PlayerIdentityService.Current.IsReady
+        ? CoinKey + "." + LTC.Identity.PlayerIdentityService.Current.StableLocalPlayerKey : CoinKey;
 
     public static event Action<int> BalanceChanged;
 
@@ -16,32 +15,20 @@ public static class CoinData
     {
         get
         {
-            return FixedTestBalanceEnabled
-                ? FixedTestBalance
-                : PlayerPrefs.GetInt(CoinKey, 0);
+            return PlayerPrefs.GetInt(WalletKey, 0);
         }
     }
 
     public static void AddCoins(int amount)
     {
-        if (FixedTestBalanceEnabled)
-        {
-            BalanceChanged?.Invoke(FixedTestBalance);
-            return;
-        }
         SetCoins(Mathf.Max(0, TotalCoins + amount));
     }
 
     public static void SetCoins(int amount)
     {
-        if (FixedTestBalanceEnabled)
-        {
-            BalanceChanged?.Invoke(FixedTestBalance);
-            return;
-        }
 
         int safeAmount = Mathf.Max(0, amount);
-        PlayerPrefs.SetInt(CoinKey, safeAmount);
+        PlayerPrefs.SetInt(WalletKey, safeAmount);
         PlayerPrefs.Save();
         BalanceChanged?.Invoke(safeAmount);
     }

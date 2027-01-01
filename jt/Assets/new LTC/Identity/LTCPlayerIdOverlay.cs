@@ -121,6 +121,8 @@ namespace LTC.Identity
 
         static Font CreateChineseFont()
         {
+            if (Application.platform == RuntimePlatform.WebGLPlayer)
+                return Resources.Load<Font>("SocialArt/RecapFont");
             return Font.CreateDynamicFontFromOSFont(
                 new[]
                 {

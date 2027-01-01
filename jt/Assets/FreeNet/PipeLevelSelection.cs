@@ -100,21 +100,28 @@ public sealed class PipeLevelSelection : MonoBehaviour
         StartLevel(SelectedIndex);
     }
 
-    public void ShowCompletion()
+    public bool HasNext => SelectedIndex >= 0 && CanPlay(SelectedIndex + 1);
+
+    public void ReplayLevel()
+    {
+        if (manager.isGameOver && !IsOpen) StartLevel(SelectedIndex);
+    }
+
+    public void ShowCompletion(bool showPanel = true)
     {
         int currentIndex = available.IndexOf(manager.levelToLoad);
         if (currentIndex >= 0) LTCLevelSelection.MarkCleared(PipeLevelCatalog.ResourceName, manager.levelToLoad);
-        if (completionPanel == null) return;
         LTCReturnHomeButton.Hide();
-        completionNextButton.interactable = currentIndex >= 0 && CanPlay(currentIndex + 1);
-        completionPanel.SetActive(true);
         openButton.gameObject.SetActive(false);
         if (pauseMenu != null && pauseMenu.pauseButton != null) pauseMenu.pauseButton.gameObject.SetActive(false);
+        if (!showPanel || completionPanel == null) return;
+        completionNextButton.interactable = currentIndex >= 0 && CanPlay(currentIndex + 1);
+        completionPanel.SetActive(true);
     }
 
     public void PlayNextLevel()
     {
-        if (completionPanel == null || !completionPanel.activeSelf || !manager.isGameOver) return;
+        if (IsOpen || !manager.isGameOver) return;
         int currentIndex = available.IndexOf(manager.levelToLoad);
         if (currentIndex < 0) return;
         StartLevel(currentIndex + 1);

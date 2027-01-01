@@ -54,48 +54,111 @@ public class MeadowUI : MonoBehaviour {
   B(root,"返回主頁",.62f,.70f,.25f,.135f,menu.ReturnHomeWithoutSaving);
   LTCGameSettingsPanel.AttachToPause(p,root.gameObject,settings);
  }
- public static readonly string[] Codes={"STP","ORD","SUM","GOP","CRD","PIP"};
- static readonly string[] Names={"顏色文字判斷","數字由小到大","數字組合加總","手勢打地鼠","翻牌記憶","旋轉接水管"};
- public static void Result(int game,string summary,CognitiveGameResult data,int tier,params string[] items){
+ public static readonly string[] Codes={"STP","ORD","SUM","GOP","CRD","PIP","SUP","QIZ"};
+ static readonly string[] Names={"顏色文字判斷","數字由小到大","數字組合加總","手勢打地鼠","翻牌記憶","旋轉接水管","超市採購","文字判斷"};
+ public static void Celebrate(string title, string detail, System.Action finish){
+  var ui=Open("ClearCelebration");
+  var p=ui.transform;
+  p.Find("Art").gameObject.SetActive(false);
+  p.Find("Block").GetComponent<Image>().color=new Color(0,0,0,.04f);
+  var ribbon=Box(p,.23f,.035f,.54f,.145f,cream);
+  foreach(float x in new[]{.06f,.94f})
+   T(ribbon,"★",x-.045f,.18f,.09f,.64f,54).color=new Color32(217,134,26,255);
+  T(ribbon,title,.11f,.04f,.78f,.53f,46).color=green;
+  T(ribbon,detail,.11f,.57f,.78f,.37f,30);
+  ui.StartCoroutine(ui.HoldVictory(ribbon,finish));
+ }
+ IEnumerator HoldVictory(RectTransform ribbon,System.Action finish){
+  for(float t=0;t<.24f;t+=Time.unscaledDeltaTime){
+   ribbon.localScale=Vector3.one*Mathf.SmoothStep(.86f,1,t/.24f);
+   yield return null;
+  }
+  ribbon.localScale=Vector3.one;
+  yield return new WaitForSecondsRealtime(1.65f);
+  Destroy(gameObject);
+  finish();
+ }
+ string rewardSession,summaryPrefix;
+ Text rewardLabel;
+ void OnDestroy(){CognitiveApiUploader.RewardConfirmed-=OnReceipt;}
+ void OnReceipt(string session,int coins){
+  if(rewardLabel && session==rewardSession)rewardLabel.text=summaryPrefix+"金幣 +"+coins+"（已入帳）";
+ }
+ static MeadowUI ResultPaper(string title,string subtitle,out RectTransform left,out RectTransform right){
   var ui=Open("MeadowResult");var p=ui.transform;
-  var atlas=Resources.Load<Texture2D>("SocialArt/FinishAtlas");
-  void Cut(string name,float x,float y,float w,float h,float sx=-1,float sy=0,float sw=0,float sh=0){
-   var a=R(p,name,x/1562,y/874,w/1562,h/874).gameObject.AddComponent<RawImage>();
-   a.texture=atlas;a.raycastTarget=false;if(sx<0){sx=x;sy=y;sw=w;sh=h;}
-   a.uvRect=new Rect(sx/1577,1-(sy+sh)/874,sw/1577,sh/874);
+  Box(p,.064f,.077f,.872f,.86f,cream);
+  Art(p,0,.071f,.084f,.156f,.172f);
+  T(p,title,.22f,.09f,.56f,.10f,55);
+  ui.rewardLabel=T(p,subtitle,.19f,.19f,.54f,.058f,30);
+  ui.rewardLabel.color=green;
+  left=Box(p,.101f,.273f,.456f,.487f,new Color32(236,241,215,255));
+  right=Box(p,.574f,.273f,.325f,.487f,new Color32(253,235,195,255));
+  return ui;
+ }
+ static void Stat(Transform parent,int index,string label,string value){
+  var row=Box(parent,.05f,.275f+index*.224f,.90f,.19f,cream);
+  T(row,label,.02f,.06f,.49f,.88f,30);
+  T(row,value,.52f,.06f,.46f,.88f,34).color=green;
+ }
+ public static GameObject RushResult(LTCChallengeRun run,string key,UnityEngine.Events.UnityAction replay,UnityEngine.Events.UnityAction home){
+  var ui=ResultPaper("挑戰 RUSH","挑戰結束",out var left,out var right);
+  T(left,$"本次積分　{run.Score:N0}",.04f,.018f,.92f,.237f,48).color=green;
+  Stat(left,0,"完成關卡",run.Cleared+" 關");
+  Stat(left,1,"最長連擊",run.BestStreak+" 次");
+  Stat(left,2,"挑戰正確率",$"{100f*run.Cleared/Mathf.Max(1,run.Attempts):0.#}%");
+  T(right,"個人紀錄",.05f,.02f,.9f,.23f,38);
+  Stat(right,0,"V5 最佳",LTCChallengeScores.Best(key).ToString("N0"));
+  Stat(right,1,"舊版最佳",LTCChallengeScores.LegacyBest(key).ToString("N0"));
+  Stat(right,2,"擊倒／倍率",$"{run.Defeated} ／ ×{run.BestMultiplier:0.0}");
+  B(ui.transform,"返回主頁",.18f,.792f,.30f,.11f,home);
+  B(ui.transform,"再挑戰一次",.52f,.792f,.30f,.11f,replay,true);
+  return ui.gameObject;
+ }
+ public static void Result(int game,string summary,CognitiveGameResult data,int tier,params string[] items){
+  var ui=ResultPaper(Names[game]+(tier>0?$"　·　第 {tier} 關":""),summary,out var left,out var right);
+  var p=ui.transform;
+  if(data!=null && data.requiresReceipt){
+   ui.rewardSession=data.localSessionId;
+   int coin=summary.IndexOf("金幣",System.StringComparison.Ordinal);
+   ui.summaryPrefix=coin<0?"":summary.Substring(0,coin);
+   ui.rewardLabel.text=ui.summaryPrefix+"預估金幣 +"+data.coins+"（待同步）";
+   CognitiveApiUploader.RewardConfirmed+=ui.OnReceipt;
+   if(data.credited)ui.OnReceipt(data.localSessionId,data.coins);
   }
-  void Action(string name,float x,float y,float w,float h,UnityEngine.Events.UnityAction fn){
-   Cut(name,x,y,w,h);var go=p.GetChild(p.childCount-1).gameObject;var a=go.GetComponent<RawImage>();a.raycastTarget=true;
-   var b=go.AddComponent<Button>();b.targetGraphic=a;b.transition=Selectable.Transition.None;b.onClick.AddListener(fn);
-  }
-  Cut("Top",0,0,1562,172);Cut("Rabbit",0,172,262,542);Cut("Footer",0,714,1562,160);
-  Cut("Spine",926,172,55,542);Cut("Right",1514,172,48,542);
-  Cut("Paper",262,172,664,542,875,191,39,74);
-  Cut("RankPaper",981,172,533,542,988,189,41,89);
-  Cut("Game",315,177,560,100);
-  if(game!=0){Cut("Green",409,191,377,70,395,205,12,40);T(p,Names[game],.265f,.216f,.232f,.08f,46).color=Color.white;}
-  Cut("Ranking",1040,172,420,82);
-  if(game<4){
-   Cut("ScoreLeft",255,273,72,154);Cut("ScoreFill",327,286,282,135,322,286,4,135);
-   Cut("Coin",609,286,162,135);Cut("CoinFill",771,286,120,135,762,286,6,135);Cut("CoinEdge",891,286,34,135);
-   var parts=summary.Split('　');T(p,parts[0],.198f,.346f,.193f,.115f,83);
-   if(parts.Length>1)T(p,parts[1].Replace("金幣","").Trim(),.49f,.36f,.086f,.092f,57);
-  }else T(p,summary,.18f,.344f,.401f,.115f,66);
-  Cut("TopLine",272,429,644,27);Cut("BottomLine",286,570,624,23);
-  Cut("Divider",470,458,15,110);Cut("Divider",672,458,16,110);
+  T(left,data?.ScoreLabel??"練習完成",.04f,.018f,.92f,.237f,48).color=green;
   var stats=items.Take(3).ToArray();
   if(game==3&&items.Length>=5)stats[2]=items[4];
-  if(game==5)stats=new[]{items[0],items[1],"關卡　"+(tier>0?tier.ToString():"—")};
   for(int i=0;i<stats.Length;i++){
-   var pair=stats[i].Split('|')[0].Split('　');float x=.176f+i*.132f;
-   T(p,pair[0],x,.516f,.128f,.058f,34);
-   T(p,pair.Length>1?pair[1]:"—",x,.58f,.128f,.071f,50).color=i==1&&game!=5?new Color32(213,70,57,255):green;
+   var split=stats[i].Split('|')[0].Split('　');
+   Stat(left,i,split[0],split.Length>1?split[1]:"—");
   }
-  Action("查看表現",382,596,426,107,()=>ui.Details(game,data,items));
-  ui.Board(R(p,"Rank",.63f,.293f,.335f,.51f),game,tier,true);
-  Action("返回主頁",332,727,430,126,()=>{Time.timeScale=1;LTC.Mobile.LTCSceneLoader.LoadScene("GameScene");});
-  Action("再玩一次",778,726,448,130,()=>{Time.timeScale=1;LTC.Mobile.LTCSceneLoader.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);});
-  if(game>=4)B(p,"關卡選單",.79f,.85f,.2f,.123f,()=>Destroy(ui.gameObject));
+  ui.Board(R(right,"Rank",.045f,.055f,.91f,.89f),game,tier,true);
+  B(p,"查看表現",.738f,.124f,.154f,.095f,()=>ui.Details(game,data,items));
+  void Go(UnityEngine.Events.UnityAction action){
+   if(!ui || !ui.gameObject.activeSelf)return;
+   ui.gameObject.SetActive(false);Destroy(ui.gameObject);Time.timeScale=1;action();
+  }
+  UnityEngine.Events.UnityAction menu=null,next=null,replay=()=>LTC.Mobile.LTCSceneLoader.LoadScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+  if(game==5){
+   var levels=Object.FindAnyObjectByType<PipeLevelSelection>();
+   if(levels){menu=levels.Open;replay=levels.ReplayLevel;if(levels.HasNext)next=levels.PlayNextLevel;}
+  }else if(game==4){
+   var levels=Object.FindAnyObjectByType<CardLevelSelection>();
+   if(levels){menu=levels.Open;replay=levels.ReplayLevel;if(levels.HasNext)next=levels.PlayNextLevel;}
+  }else if(game==6){
+   var levels=Object.FindAnyObjectByType<SupermarketLevelSelection>();
+   if(levels){menu=levels.Open;replay=levels.ReplayLevel;if(levels.HasNext)next=levels.PlayNextLevel;}
+  }
+  int count=2+(menu!=null?1:0)+(next!=null?1:0);
+  float width=.816f/count;
+  int pos=0;
+  void Option(string label,UnityEngine.Events.UnityAction action,bool primary=false){
+   B(p,label,.101f+pos++*width,.792f,width-.018f,.11f,()=>Go(action),primary);
+  }
+  Option("返回主頁",()=>LTC.Mobile.LTCSceneLoader.LoadScene("GameScene"));
+  if(menu!=null)Option("關卡選單",menu);
+  Option(menu==null?"再玩一次":"重玩本關",replay,next==null);
+  if(next!=null)Option("下一關",next,true);
  }
  void Details(int game,CognitiveGameResult data,string[] items){
   var p=R(transform,"Details",0,0,1,1);p.gameObject.AddComponent<Image>().color=cream;
@@ -146,9 +209,18 @@ public class MeadowUI : MonoBehaviour {
    var diff=low!=null&&high!=null&&low.value>0&&high.value>0?(data.conditionEffectMs/1000f).ToString("0.00")+" 秒":"—";
    list.Add("正答中位數差　"+diff+"|高干擾減低干擾，只看有效答對題。各組時間排序後取中間值，可減少偶爾慢一題的影響。");
   }
-  if(game<3 && data!=null){
-   string fraction=game==0?$"答對 {data.correctCount} 題 ÷ 有效 {data.validResponseCount} 題，含漏答 {data.omissionCount} 題。":"完成回合 ÷ 有效正式回合，換算成百分比。";
-   list.Add("任務指數　"+(data.eligibleForTrend?data.performanceScore.ToString("0.#")+"%":"—")+"|"+(data.eligibleForTrend?fraction+"只反映本局，不是智力分數。":"本局未通過資料品質檢查，不納入個人趨勢。"));
+  if(data!=null){
+   string[] rules={
+    "正確 60%、速度 25%、穩定 15%。",
+    "順序正確 45%、每格速度 30%、完成步驟 25%。",
+    "完成 40%、步數效率 35%、未超額 15%、速度 10%。",
+    "目標命中 40%、出手準確 25%、速度 20%、避開炸彈 15%。",
+    "配對 40%、已知位置記憶 35%、完成 15%、速度 10%。",
+    "接通 40%、最少步數與實際步數比 40%、速度 20%。",
+    "完成 45%、購買正確 45%、每件速度 10%。",
+    "正答 70%、無提示正答 20%、已答 10%。"};
+   list.Add("V5 表現　"+(data.hasScore?$"{data.performanceScore:0.#} 分":"—")+"|"+rules[game]+
+    (data.eligibleForTrend?"僅供同款同關比較。":"資料不足或未通過品質檢查，不納入趨勢。"));
   }
   var main=game==0&&items.Length>=6?list.Skip(2).Take(4).ToList():list.Take(4).ToList();
   if(game==2 && data!=null) main=items.Take(3).Concat(new[]{list.Last()}).ToList();
@@ -161,7 +233,9 @@ public class MeadowUI : MonoBehaviour {
    "同樣答對，可能用了不同步數。一起看完成率和最少步數達成率，才知道有沒有少走彎路。",
    "只看命中次數，容易忽略出手多寡。請搭配漏掉和誤抓次數一起看。",
    "牌數會影響配對難度。只比較同關勝局，並一起看失誤與翻牌時間。",
-   "步數少不一定用時短。請比較相同關卡，分開看操作和思考花費的時間。"};
+   "步數少不一定用時短。請比較相同關卡，分開看操作和思考花費的時間。",
+   "同一關先比較買齊的件數和錯買次數，再看用時。",
+   "提示能協助理解。比較相近題組的答對數與無提示答對數。"};
   bool reading=false;
   Button why=null;
   void Show(string header,string body){
@@ -180,12 +254,12 @@ public class MeadowUI : MonoBehaviour {
    why.GetComponentInChildren<Text>().text=reading?"計算方式":"為何這樣算";
   });
   var holder=R(p,"Metrics",0,0,1,1);
-  var more=B(right,game<3?"任務指數 ›":"更多表現 ›",.51f,.78f,.455f,.18f,()=>{},true);
+  var more=B(right,game<3?"V5 表現 ›":"更多表現 ›",.51f,.78f,.455f,.18f,()=>{},true);
   more.gameObject.SetActive(ordered.Count>4);
   void Draw(){
    foreach(Transform c in holder){c.gameObject.SetActive(false);Destroy(c.gameObject);}
    var rows=ordered.Skip(page*4).Take(4).ToArray();
-   more.GetComponentInChildren<Text>().text=(page+1)*4>=ordered.Count?"‹ 返回數值":game<2&&page==0?"任務指數 ›":"更多表現 ›";
+   more.GetComponentInChildren<Text>().text=(page+1)*4>=ordered.Count?"‹ 返回數值":game<2&&page==0?"V5 表現 ›":"更多表現 ›";
    System.Action reset=null;
    for(int i=0;i<rows.Length;i++){
     var parts=rows[i].Split('|');var pair=parts[0].Split('　');string k=pair[0],v=pair.Length>1?pair[1]:"";
@@ -253,24 +327,36 @@ public class MeadowUI : MonoBehaviour {
  }
  [System.Serializable] class LocalQuery {public string model;public bool stream=false;public string prompt;}
  [System.Serializable] public class Row {public string ID,Name,Avatar; public int Score; public bool Mine;}
- [System.Serializable] public class Reply {public Row[] Players;public string[] Pets;public CloudPlacement[] Placements;}
- IEnumerator Fetch(string path,System.Action<Reply> done,Text status){
-  var id=LTC.Identity.PlayerIdentityService.Current;if(!id.IsReady){status.text="登入後即可查看";yield break;}
+ [System.Serializable] public class Reply {public string ScoringVersion;public Row[] Players;public string[] Pets;public CloudPlacement[] Placements;}
+ IEnumerator Fetch(string path,System.Action<Reply> done,Text status,string fallback="",Button retry=null){
+  var id=LTC.Identity.PlayerIdentityService.Current;if(!id.IsReady){if(retry)retry.interactable=true;status.text=fallback+"\n登入後即可查看";yield break;}
   var token=id.AccessToken;
   using(var req=UnityWebRequest.Get(PlayerPrefs.GetString(LTC.Identity.PlayerIdentityService.ApiBaseUrlPlayerPrefsKey,"https://staging-hello-8shi.encr.app").TrimEnd('/')+"/api/v1/friends/"+path)){
    req.SetRequestHeader("Authorization","Bearer "+token);req.timeout=12;yield return req.SendWebRequest();
    if(!status)yield break;
-   if(req.result!=UnityWebRequest.Result.Success||token!=LTC.Identity.PlayerIdentityService.Current.AccessToken){status.text=req.responseCode==403&&path.EndsWith("/garden")?"目前無法拜訪，請確認好友關係":"暫時無法取得資料";yield break;}
+   if(retry)retry.interactable=true;
+   if(req.result!=UnityWebRequest.Result.Success||token!=LTC.Identity.PlayerIdentityService.Current.AccessToken){status.text=fallback+"\n"+(req.responseCode==403&&path.EndsWith("/garden")?"目前無法拜訪，請確認好友關係":"暫時無法取得資料");yield break;}
    status.text="";done(JsonUtility.FromJson<Reply>(req.downloadHandler.text));
   }
  }
  void Board(RectTransform p,int game,int tier,bool recap=false){
-  string caption=game==5?"本週最少步數":game==4?"本週勝局最少失誤":"本週最高分";
-  if(recap&&game<4){var a=R(p,"Week",.13f,0,.74f,.137f).gameObject.AddComponent<RawImage>();a.texture=Resources.Load<Texture2D>("SocialArt/FinishAtlas");a.uvRect=new Rect(1067f/1577,1-316f/874,362f/1577,64f/874);}
-  else T(p,caption,0,0,1,.15f,30);
-  var status=T(p,"讀取中…",0,.34f,1,.25f,29);
-  var refresh=B(p,"重新整理",.26f,.68f,.48f,.17f,()=>{var next=R(p.parent,"Rank",p.anchorMin.x,1-p.anchorMax.y,p.anchorMax.x-p.anchorMin.x,p.anchorMax.y-p.anchorMin.y);Destroy(p.gameObject);Board(next,game,tier,recap);});
-  StartCoroutine(Fetch("me/weekly?game="+Codes[game]+"&tier="+tier,r=>{
+  string[] ids={"stroop_color_match","number_order","number_sum","gopher_reaction","card_memory_battle","pipe_connection","supermarket_shopping","true_false_life_quiz"};
+  string caption=game==5?"最少步數":game==4?"勝局最少失誤":game==6?"最少錯買":game==7?"最多答對":"最高積分";
+  T(p,"V5 本週"+caption,0,0,1,.15f,30);
+  var status=T(p,"",0,.16f,1,.48f,29);
+  var today=System.DateTime.UtcNow.AddHours(8).Date;
+  var records=V5Score.Week(CognitiveAssessmentService.LocalScoreHistory(),ids[game],tier,today);
+  bool lower=game>=4 && game<=6;
+  status.text=records.Count==0?"本機尚無有效紀錄":"本機前 3 名（"+records.Count+" 場）\n"+
+   string.Join("　",records.Take(3).Select(x=>$"第{records.IndexOf(x)+1}名 {x}"));
+  var refresh=B(p,"好友週榜",.26f,.74f,.48f,.17f,()=>{});
+  string local=status.text;
+  refresh.onClick.AddListener(()=>{
+   if(!refresh.interactable)return;
+   refresh.interactable=false;
+   StartCoroutine(Fetch("me/weekly?game="+Codes[game]+"&tier="+tier+"&scoringVersion=5.0.0",r=>{
+   if(r==null || r.ScoringVersion!=CognitiveProtocolRegistry.ScoringVersion){status.text=local+"\n好友榜尚未支援 V5";return;}
+   if(r.Players!=null)r.Players=(lower?r.Players.OrderBy(x=>x.Score):r.Players.OrderByDescending(x=>x.Score)).ToArray();
    if(r.Players==null||r.Players.Length==0){status.text="本週尚無有效紀錄";return;}
    refresh.gameObject.SetActive(false);int rank=1;
    for(int i=0;i<r.Players.Length;i++){var f=r.Players[i];if(i>0&&f.Score!=r.Players[i-1].Score)rank=i+1;
@@ -287,7 +373,8 @@ public class MeadowUI : MonoBehaviour {
     var face=R(line,"Avatar",.19f,.06f,.18f,.88f).gameObject.AddComponent<Image>();face.sprite=LTCPetCollectionService.GetIdleSprite(string.IsNullOrEmpty(f.Avatar)?"cat":f.Avatar);face.preserveAspect=true;face.enabled=face.sprite!=null;
     T(line,f.Mine?"我":f.Name,.38f,.05f,.34f,.9f,35);T(line,f.Score.ToString(),.72f,0,.25f,1,39);
    }
-  },status));
+  },status,local,refresh));
+  });
  }
  public static Transform AvatarFrame(Transform row){
   var frame=Box(row,.031f,.126f,.136f,.748f,new Color32(221,236,158,255));frame.name="頭像郵票";
@@ -304,7 +391,7 @@ public class MeadowUI : MonoBehaviour {
   Button prev=null,next=null;
   prev=B(p,"上一關",.005f,.202f,.19f,.14f,()=>{level=Mathf.Max(1,level-1);Change(0);});
   next=B(p,"下一關",.805f,.202f,.19f,.14f,()=>{level++;Change(0);});
-  void Change(int n){index=(index+n+6)%6;if(n!=0)level=1;prev.gameObject.SetActive(index>=4);next.gameObject.SetActive(index>=4);prev.interactable=level>1;title.text=Names[index]+(index>=4?" 第"+level+"關":"");if(area){area.gameObject.SetActive(false);Destroy(area.gameObject);}area=R(p,"Board",.04f,.20f,.92f,.80f);u.Board(area,index,index>=4?level:0);}
+  void Change(int n){index=(index+n+Codes.Length)%Codes.Length;if(n!=0)level=1;prev.gameObject.SetActive(index>=4&&index<=6);next.gameObject.SetActive(index>=4&&index<=6);prev.interactable=level>1;title.text=Names[index]+(index>=4&&index<=6?" 第"+level+"關":"");if(area){area.gameObject.SetActive(false);Destroy(area.gameObject);}area=R(p,"Board",.04f,.20f,.92f,.80f);u.Board(area,index,index>=4&&index<=6?level:0);}
   B(p,"‹",.035f,.01f,.15f,.16f,()=>Change(-1));B(p,"›",.815f,.01f,.15f,.16f,()=>Change(1));Change(0);return p;
  }
  public static Reply VisitData {get;private set;}

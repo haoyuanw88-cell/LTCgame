@@ -131,7 +131,7 @@ public sealed partial class LTCMainPageTheme {
         ArtTab("搜尋玩家",.72f,.953f,2);Mode(0);
     }
     [System.Serializable] class FriendPoint{public string date;public float score;}
-    [System.Serializable] class FriendTrendResult{public string Start,End;public FriendPoint[] Points;}
+    [System.Serializable] class FriendTrendResult{public string Start,End,ScoringVersion;public FriendPoint[] Points;}
     void OpenTrend(Transform card,string id){
         if(card.Find("Trend"))return;var t=FriendSurface("GameChart",card,"Trend",cream,0,0,1,1);t.GetComponent<Image>().raycastTarget=true;
         int game=0,range=1,serial=0;string[] codes={"stp","ord","sum","pip","crd","gop","sup","qiz"},names={"顏色文字判斷","數字由小到大","數字加總","旋轉接水管","翻牌記憶","地鼠反應","超市購物","生活常識"};int[] days={7,30,90};
@@ -139,10 +139,10 @@ public sealed partial class LTCMainPageTheme {
         Panel(t,"圖表紙面",new Color(.98f,.98f,.91f),.045f,.12f,.96f,.60f).GetComponent<Image>().raycastTarget=false;
         var plot=new GameObject("表現趨勢",typeof(RectTransform),typeof(CognitiveTrendChartGraphic));plot.transform.SetParent(t,false);Place(plot.transform,.09f,.15f,.94f,.58f);var chart=plot.GetComponent<CognitiveTrendChartGraphic>();chart.raycastTarget=false;
         void LoadTrend(){int seq=++serial;int d=days[range];heading.text=names[game]+"｜近 "+d+" 天";dates.text="讀取中…";chart.SetValues(null,ink);
-            StartCoroutine(FriendHttp(id+"/trend?gameCode="+codes[game]+"&days="+d,null,(s,ok)=>{if(!t||seq!=serial)return;if(!ok){dates.text=s;return;}
-                var result=JsonUtility.FromJson<FriendTrendResult>(s);var v=Enumerable.Repeat(float.NaN,d).ToArray();var start=System.DateTime.ParseExact(result.Start,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+            StartCoroutine(FriendHttp(id+"/trend?scoringVersion=5.0.0&gameCode="+codes[game]+"&days="+d,null,(s,ok)=>{if(!t||seq!=serial)return;if(!ok){dates.text=s;return;}
+                var result=JsonUtility.FromJson<FriendTrendResult>(s);if(result?.ScoringVersion!="5.0.0"){dates.text="尚無 V5 好友趨勢";return;}var v=Enumerable.Repeat(float.NaN,d).ToArray();var start=System.DateTime.ParseExact(result.Start,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
                 foreach(var p in result.Points??new FriendPoint[0]){int i=(System.DateTime.ParseExact(p.date,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture)-start).Days;if(i>=0&&i<d)v[i]=p.score;}
-                chart.SetValues(v,ink);dates.text=result.Start+" ～ "+result.End+(v.All(float.IsNaN)?"　無有效分數":"　每日平均分（0–100）");}));}
+                chart.SetValues(v,ink);dates.text=result.Start+" ～ "+result.End+(v.All(float.IsNaN)?"　無有效分數":"　V5 每日表現（0–100）");}));}
         FriendButton(t,"遊玩頻率",.70f,.80f,.97f,.96f,()=>Destroy(t.gameObject));FriendButton(t,"切換遊戲",.05f,.61f,.44f,.76f,()=>{game=(game+1)%codes.Length;LoadTrend();});FriendButton(t,"切換天數",.52f,.61f,.92f,.76f,()=>{range=(range+1)%3;LoadTrend();});LoadTrend();
     }
     void DrawWeek(Transform card,FriendDay[] days){

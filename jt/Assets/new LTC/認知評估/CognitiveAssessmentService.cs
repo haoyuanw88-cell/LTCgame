@@ -69,8 +69,8 @@ namespace LTCCognitiveAssessment
 
     public static class CognitiveProtocolRegistry
     {
-        public const string ProtocolVersion = "4.0.0";
-        public const string ScoringVersion = "4.0.0";
+        public const string ProtocolVersion = "5.0.0";
+        public const string ScoringVersion = "5.0.0";
 
         static readonly Dictionary<string, CognitiveAssessmentProtocol> Protocols =
             new Dictionary<string, CognitiveAssessmentProtocol>(StringComparer.Ordinal)
@@ -187,6 +187,7 @@ namespace LTCCognitiveAssessment
         public static void SetRepository(ICognitiveAssessmentRepository value)
         {
             repository = value ?? throw new ArgumentNullException(nameof(value));
+            scoreHistory=null;
         }
 
         public static string BeginGame(string gameId, string taskVersion, string anonymousUserId = null,
@@ -271,25 +272,40 @@ namespace LTCCognitiveAssessment
         }
 
         public static CognitiveGameResult CompleteGame(string id, CognitiveDomain domain,
-            float conditionEffectMs = 0f, float difficultyReached = 0f, int? playScore = null, int level = 0)
+            float conditionEffectMs = 0f, float difficultyReached = 0f, int? playScore = null, int level = 0, string input = null)
         {
             if (!ActiveSessions.TryGetValue(id, out var session))
                 throw new InvalidOperationException("找不到認知評估 Session：" + id);
+            if (input != null) session.inputMethod = input;
             session.completed = true;
             session.endedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (input != null) foreach (var t in session.trials) t.inputMethod = input;
             session.result = CognitiveScoring.BuildGameResult(session, domain, conditionEffectMs, difficultyReached);
-            if (playScore.HasValue && session.result.eligibleForTrend) {
-                session.result.metrics.Add(new CognitiveMetric { key="play_points",value=playScore.Value,unit="points" });
-                session.result.metrics.Add(new CognitiveMetric { key="play_level",value=level,unit="level" });
+            var result = session.result;
+            result.localSessionId = session.sessionId;
+            result.requiresReceipt = !string.IsNullOrEmpty(session.uploadApiBaseUrl);
+            result.level = level;
+            result.arcadePoints = playScore ?? result.correctCount;
+            if (result.eligibleForTrend && (session.gameId != "card_memory_battle" || result.arcadePoints >= 0))
+            {
+                result.metrics.Add(new CognitiveMetric { key="play_points",value=result.arcadePoints,unit="points" });
+                result.metrics.Add(new CognitiveMetric { key="play_level",value=level,unit="level" });
             }
+            bool owned = session.anonymousUserId == ResolveUserId(null);
+            if (owned) result.coins = V5Score.Reward(session, LocalScoreHistory());
             repository.Save(session);
-            if (session.anonymousUserId == ResolveUserId(null)) LTCProgressionService.RecordCompletedGame(session);
-            CognitiveApiUploader.Enqueue(session);
+            if (owned) scoreHistory.Add(ScoreSnapshot(session));
             ActiveSessions.Remove(id);
+            if (owned)
+            {
+                if (!result.requiresReceipt) CoinData.AddCoins(result.coins);
+                LTCProgressionService.RecordCompletedGame(session);
+            }
+            CognitiveApiUploader.Enqueue(session);
             return session.result;
         }
 
-        public static CognitiveProfile BuildProfile(string userId = null, int limit = 30)
+        public static CognitiveProfile BuildProfile(string userId = null, int limit = 500)
         {
             string id = ResolveUserId(userId);
             return CognitiveScoring.BuildProfile(id, LoadCurrentUserHistory(id, limit));
@@ -301,7 +317,7 @@ namespace LTCCognitiveAssessment
             string userId = ResolveUserId(null);
             var values = Enumerable.Repeat(float.NaN, days).ToArray();
             var sessions = LoadCurrentUserHistory(userId, 500);
-            DateTime todayUtc = DateTime.UtcNow.Date;
+            DateTime todayUtc = DateTime.UtcNow.AddHours(8).Date;
             DateTime firstDayUtc = todayUtc.AddDays(-(days - 1));
 
             var matchingSessions = sessions
@@ -310,16 +326,15 @@ namespace LTCCognitiveAssessment
                                   (!domain.HasValue || session.result.primaryDomain == domain.Value) &&
                                   (string.IsNullOrEmpty(gameId) || session.gameId == gameId))
                 .ToList();
-            var displayedSessions = matchingSessions.Where(session =>
-                !float.IsNaN(session.result.performanceScore) &&
-                !float.IsInfinity(session.result.performanceScore) &&
-                session.result.performanceScore >= 0f && session.result.performanceScore <= 100f);
+            if (string.IsNullOrEmpty(gameId))
+                gameId = matchingSessions.FirstOrDefault(CognitiveScoring.IsCurrentTrendEligible)?.gameId;
+            var displayedSessions = V5Score.Comparable(matchingSessions, gameId);
 
             var dailyGroups = displayedSessions
                 .Select(session => new
                 {
                     Session = session,
-                    Day = DateTimeOffset.FromUnixTimeMilliseconds(session.endedAtUnixMs).UtcDateTime.Date
+                    Day = V5Score.Day(session.endedAtUnixMs)
                 })
                 .Where(item => item.Day >= firstDayUtc && item.Day <= todayUtc)
                 .GroupBy(item => item.Day);
@@ -328,12 +343,36 @@ namespace LTCCognitiveAssessment
             {
                 int index = (int)(group.Key - firstDayUtc).TotalDays;
                 if (index >= 0 && index < values.Length)
-                    values[index] = group.Average(item => item.Session.result.performanceScore);
+                    values[index] = V5Score.Median(group.Select(item => item.Session.result.performanceScore));
             }
             return values;
         }
 
         public static string CurrentUserId => ResolveUserId(null);
+
+        // Retain only per-session score fields for records and weekly ranks, never raw trials or tokens.
+        static List<CognitiveAssessmentSession> scoreHistory;
+        static string historyOwner;
+        static CognitiveAssessmentSession ScoreSnapshot(CognitiveAssessmentSession x) => new CognitiveAssessmentSession {
+            sessionId=x.sessionId, anonymousUserId=x.anonymousUserId, gameId=x.gameId, inputMethod=x.inputMethod,
+            taskVersion=x.taskVersion, endedAtUnixMs=x.endedAtUnixMs, completed=x.completed,
+            result=new CognitiveGameResult {
+                scoringVersion=x.result.scoringVersion, hasScore=x.result.hasScore, level=x.result.level,
+                eligibleForTrend=x.result.eligibleForTrend, performanceScore=x.result.performanceScore,
+                arcadePoints=x.result.arcadePoints, recordBonus=x.result.recordBonus
+            }
+        };
+        public static IEnumerable<CognitiveAssessmentSession> LocalScoreHistory()
+        {
+            string owner=CurrentUserId;
+            if (scoreHistory==null || historyOwner!=owner)
+            {
+                scoreHistory=GetStatisticsHistory(int.MaxValue).Where(x=>x.result?.scoringVersion==CognitiveProtocolRegistry.ScoringVersion)
+                    .Select(ScoreSnapshot).ToList();
+                historyOwner=owner;
+            }
+            return scoreHistory;
+        }
 
         public static List<CognitiveAssessmentSession> GetStatisticsHistory(int limit = 500)
         {
@@ -343,11 +382,12 @@ namespace LTCCognitiveAssessment
 
         static List<CognitiveAssessmentSession> LoadCurrentUserHistory(string userId, int limit)
         {
-            var sessions = repository.LoadRecent(userId, limit);
+            var sessions = repository.LoadRecent(userId, limit)
+                .Where(x => x != null && x.anonymousUserId == userId).ToList();
 
             // Early local builds stored this same player's records under the literal "guest" key.
             if (userId.StartsWith("guest-", StringComparison.Ordinal))
-                sessions.AddRange(repository.LoadRecent("guest", limit));
+                sessions.AddRange(repository.LoadRecent("guest", limit).Where(x=>x?.anonymousUserId=="guest" && x.result?.scoringVersion!=CognitiveProtocolRegistry.ScoringVersion));
 
             return sessions
                 .Where(session => session != null)
@@ -383,6 +423,7 @@ namespace LTCCognitiveAssessment
 
             foreach (var trial in responses)
             {
+                if (trial.errorType == "empty_hit") continue;
                 if (trial.outcome != TrialOutcome.Omitted && trial.reactionTimeMs <= 0)
                     trial.exclusionReason = "missing_rt";
                 else if (trial.reactionTimeMs > 0 && trial.reactionTimeMs < protocol.MinimumReactionTimeMs)
@@ -394,7 +435,7 @@ namespace LTCCognitiveAssessment
             var valid = responses.Where(trial => string.IsNullOrEmpty(trial.exclusionReason)).ToList();
             int correct = valid.Count(trial => trial.outcome == TrialOutcome.Correct);
             int incorrect = valid.Count(trial => trial.outcome == TrialOutcome.Incorrect);
-            int omitted = valid.Count(trial => trial.outcome == TrialOutcome.Omitted);
+            int omitted = valid.Count(trial => trial.outcome == TrialOutcome.Omitted && trial.errorType != "bomb_avoided");
             int answered = correct + incorrect;
             float accuracy = answered > 0 ? (float)correct / answered : 0f;
             float completionRate = valid.Count > 0 ? (float)answered / valid.Count : 0f;
@@ -438,16 +479,12 @@ namespace LTCCognitiveAssessment
             if (accuracy >= .50f)
                 AddMetric(result, "inverse_efficiency", result.inverseEfficiencyMs, "ms", "反應時間除以正確率，越低越好");
 
-            if (session.gameId == "stroop_color_match") AddInterferenceMetrics(result, valid, suppliedEffect);
+            if (session.gameId == "stroop_color_match") AddInterferenceMetrics(result, valid);
             if (session.gameId == "number_order") AddTrailMakingMetrics(result, all);
             if (session.gameId == "number_sum") AddPlanningMetrics(result, all);
 
             ApplyQualityRules(session, protocol, responses, valid, result);
-            // 0-100 僅供遊戲介面呈現完成/正確比例；論文對應的主要結果保存在 primaryOutcome。
-            float taskIndex = roundScored ? result.completionRate * 100f : (valid.Count > 0 ? correct * 100f / valid.Count : 0f);
-            result.performanceScore = Mathf.Round(taskIndex * 10f) / 10f;
-            AddMetric(result, "task_performance_index", result.performanceScore, "score_0_100",
-                "僅描述本任務完成表現，不是常模或臨床分數");
+            V5Score.Calculate(session, result, valid);
             return result;
         }
 
@@ -499,7 +536,7 @@ namespace LTCCognitiveAssessment
                 result.dataQualityNote = "資料品質通過，可納入個人趨勢；目前尚無年齡常模，不代表臨床診斷。";
         }
 
-        static void AddInterferenceMetrics(CognitiveGameResult result, List<CognitiveTrialRecord> trials, float fallback)
+        static void AddInterferenceMetrics(CognitiveGameResult result, List<CognitiveTrialRecord> trials)
         {
             var lowCorrect = trials.Where(trial => trial.outcome == TrialOutcome.Correct &&
                                                    trial.condition != null && trial.condition.Contains("low_conflict"))
@@ -509,9 +546,14 @@ namespace LTCCognitiveAssessment
                 .Select(trial => (float)trial.reactionTimeMs).OrderBy(value => value).ToList();
             var lowAll = trials.Where(trial => trial.condition != null && trial.condition.Contains("low_conflict")).ToList();
             var highAll = trials.Where(trial => trial.condition != null && trial.condition.Contains("high_conflict")).ToList();
+            if (lowCorrect.Count == 0 || highCorrect.Count == 0)
+            {
+                result.interpretationWarnings.Add("missing_conflict_condition");
+                return;
+            }
             float lowMedian = Median(lowCorrect);
             float highMedian = Median(highCorrect);
-            result.conditionEffectMs = lowCorrect.Count > 0 && highCorrect.Count > 0 ? highMedian - lowMedian : fallback;
+            result.conditionEffectMs = highMedian - lowMedian;
             result.conditionEffectRatio = lowMedian > 0 ? highMedian / lowMedian : 0f;
             float lowAccuracy = AnsweredAccuracy(lowAll);
             float highAccuracy = AnsweredAccuracy(highAll);
@@ -566,18 +608,19 @@ namespace LTCCognitiveAssessment
             }
             consecutive.Sort();
             recovery.Sort();
-            if (targets > 0) AddMetric(result,"otp",totalCompletionMs/targets,"ms","完成關的總時間除以格數，包含錯誤提示。請比較相同難度。");
+            if (targets > 0) AddMetric(result,"otp",totalCompletionMs/targets,"ms","完成關的總時間除以格數，已扣除錯誤提示等待。請比較相同難度。");
             if (consecutive.Count > 0) AddMetric(result,"oci",Median(consecutive),"ms","同一關連續兩次答對的間隔中位數，不含第一下。");
             if (hits+sequenceErrors > 0) AddMetric(result,"oer",100f*sequenceErrors/(hits+sequenceErrors),"percent","按錯順序的次數占有效點擊的比例。請搭配速度看。");
             if (elapsed > 0) AddMetric(result,"ocm",60000f*hits/elapsed,"per_min","有效回合內答對格數換算成每分鐘，不含換關時間。");
             if (recovery.Count > 0) AddMetric(result,"ort",Median(recovery),"ms","按錯後，從可再按到下一次點對的中位時間，不含提示。");
+            AddMetric(result, "trail_sequence_error_count", sequenceErrors, "count", "順序追蹤錯誤次數");
+            AddMetric(result, "trail_completed_round_count", completed, "count", "完成的數字路徑數");
+            AddMetric(result, "trail_round_completion_rate", result.completionRate * 100f, "percent", "完成路徑比例");
+            if (completed == 0) return;
             result.primaryOutcomeCode = "trail_total_completion_time";
             result.primaryOutcome = totalCompletionMs;
             result.primaryOutcomeUnit = "ms";
             AddMetric(result, "trail_total_completion_time", totalCompletionMs, "ms", "類TMT-A主要結果：所有完成路徑的總完成時間，越短越好");
-            AddMetric(result, "trail_sequence_error_count", sequenceErrors, "count", "順序追蹤錯誤次數；錯誤後需修正並繼續計時");
-            AddMetric(result, "trail_completed_round_count", completed, "count", "完成的數字路徑數");
-            AddMetric(result, "trail_round_completion_rate", result.completionRate * 100f, "percent", "完成路徑比例");
         }
 
         static void AddPlanningMetrics(CognitiveGameResult result, List<CognitiveTrialRecord> all)
@@ -610,6 +653,9 @@ namespace LTCCognitiveAssessment
                 AddMetric(result,"sfr",100f*clean/rounds.Count,"percent","未取消就完成的關數除以有效關數。不一定是最少步數。");
             }
 
+            AddMetric(result, "planning_rule_violation_count", violations, "count", "造成總和超過目標的操作次數");
+            AddMetric(result, "planning_round_completion_rate", result.completionRate * 100f, "percent", "完成目標組合的回合比例");
+            if (completedRounds.Count == 0) return;
             result.primaryOutcomeCode = "planning_optimal_solution_rate";
             result.primaryOutcome = optimalRate;
             result.primaryOutcomeUnit = "percent";
@@ -617,8 +663,6 @@ namespace LTCCognitiveAssessment
             AddMetric(result, "planning_median_excess_moves", Median(excessMoves), "count", "實際操作數減理論最少操作數的中位數，越低越好");
             AddMetric(result, "planning_median_initial_thinking_time", Median(thinkingTimes), "ms", "出題至首次操作的中位時間");
             AddMetric(result, "planning_median_execution_time", Median(executionTimes), "ms", "首次操作後至完成的中位時間");
-            AddMetric(result, "planning_rule_violation_count", violations, "count", "造成總和超過目標的操作次數");
-            AddMetric(result, "planning_round_completion_rate", result.completionRate * 100f, "percent", "完成目標組合的回合比例");
         }
 
         static float AnsweredAccuracy(List<CognitiveTrialRecord> trials)
@@ -648,21 +692,16 @@ namespace LTCCognitiveAssessment
                 anonymousUserId = userId,
                 generatedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
-            foreach (CognitiveDomain domain in Enum.GetValues(typeof(CognitiveDomain)))
+            sessions = sessions.Where(x => x != null && x.anonymousUserId == userId).ToList();
+            foreach (string game in V5Score.Axes)
             {
-                var matching = sessions.Where(session => session.completed && session.result != null &&
-                                                         session.result.primaryDomain == domain).ToList();
-                var current = matching.Where(IsCurrentTrendEligible).ToList();
-                var valid = (current.Count > 0 ? current : matching.Where(IsLegacyHistoryVisible))
-                    .OrderByDescending(session => session.endedAtUnixMs).Take(5).ToList();
-                if (valid.Count == 0) continue;
-                float score = valid.Average(session => session.result.performanceScore);
-                profile.domains.Add(new CognitiveDomainScore
-                {
-                    domain = domain,
-                    score = Mathf.Round(score * 10f) / 10f,
-                    contributingSessions = valid.Count,
-                    interpretation = "任務內個人近期趨勢；尚未建立年齡常模"
+                var recent = V5Score.Comparable(sessions, game).Take(5).ToList();
+                if (recent.Count < 3) continue;
+                profile.domains.Add(new CognitiveDomainScore {
+                    domain = recent[0].result.primaryDomain,
+                    score = V5Score.Median(recent.Select(x => x.result.performanceScore)),
+                    contributingSessions = recent.Count,
+                    interpretation = "同款同關近期表現中位數"
                 });
             }
             return profile;
@@ -671,7 +710,8 @@ namespace LTCCognitiveAssessment
         public static bool IsCurrentTrendEligible(CognitiveAssessmentSession session)
         {
             if (session == null || !session.completed || session.result == null) return false;
-            return session.result.eligibleForTrend &&
+            return session.result.hasScore && session.result.eligibleForTrend &&
+                   session.result.performanceScore >= 0 && session.result.performanceScore <= 100 &&
                    string.Equals(session.taskVersion, CognitiveProtocolRegistry.ProtocolVersion, StringComparison.Ordinal) &&
                    string.Equals(session.result.scoringVersion, CognitiveProtocolRegistry.ScoringVersion, StringComparison.Ordinal);
         }
@@ -706,12 +746,152 @@ namespace LTCCognitiveAssessment
             }));
         }
 
-        public static void RefreshLegacyResult(CognitiveAssessmentSession session)
+        // Saved results are immutable snapshots.
+        public static void RefreshLegacyResult(CognitiveAssessmentSession session) { }
+    }
+
+    public static class V5Score
+    {
+        public static readonly string[] Axes = { "stroop_color_match", "number_order", "number_sum",
+            "card_memory_battle", "pipe_connection", "true_false_life_quiz" };
+        public static DateTime Day(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime.AddHours(8).Date;
+        public static float Median(IEnumerable<float> source)
         {
-            if (session == null || session.result == null) return;
-            if (session.result.scoringVersion == CognitiveProtocolRegistry.ScoringVersion) return;
-            session.result = BuildGameResult(session, session.result.primaryDomain,
-                session.result.conditionEffectMs, session.result.difficultyReached);
+            var a = source.OrderBy(x => x).ToArray();
+            return a.Length == 0 ? float.NaN : (a[(a.Length-1)/2] + a[a.Length/2]) / 2f;
+        }
+
+        public static IEnumerable<CognitiveAssessmentSession> Comparable(IEnumerable<CognitiveAssessmentSession> rows, string game)
+        {
+            var current = rows.Where(x => CognitiveScoring.IsCurrentTrendEligible(x) && x.gameId == game)
+                .OrderByDescending(x => x.endedAtUnixMs).ToList();
+            return current.Where(x => x.result.level == current[0].result.level && x.inputMethod == current[0].inputMethod);
+        }
+
+        public static List<int> Week(IEnumerable<CognitiveAssessmentSession> rows, string game, int level, DateTime today)
+        {
+            DateTime start = today.Date.AddDays(-((int)today.DayOfWeek+6)%7);
+            var points = rows.Where(x => CognitiveScoring.IsCurrentTrendEligible(x) && x.gameId==game &&
+                x.result.level==level && Day(x.endedAtUnixMs)>=start && Day(x.endedAtUnixMs)<=today.Date &&
+                (game!="card_memory_battle" || x.result.arcadePoints>=0))
+                .Select(x => x.result.arcadePoints);
+            bool lower = game=="card_memory_battle" || game=="pipe_connection" || game=="supermarket_shopping";
+            return (lower ? points.OrderBy(x=>x) : points.OrderByDescending(x=>x)).ToList();
+        }
+
+        public static int Reward(CognitiveAssessmentSession s, IEnumerable<CognitiveAssessmentSession> rows)
+        {
+            var prior = rows.Where(x => x.anonymousUserId == s.anonymousUserId && x.gameId == s.gameId &&
+                x.completed && x.result != null && x.result.scoringVersion == CognitiveProtocolRegistry.ScoringVersion).ToList();
+            if (prior.Any(x => x.sessionId == s.sessionId)) return 0;
+            var today = prior.Where(x => Day(x.endedAtUnixMs) == Day(s.endedAtUnixMs)).ToList();
+            int coins = 5 + (today.Count == 0 ? 3 : 0);
+            if (!s.result.eligibleForTrend) return coins;
+            float p = s.result.performanceScore;
+            var same = prior.Where(x => x.result.level == s.result.level && x.inputMethod == s.inputMethod &&
+                CognitiveScoring.IsCurrentTrendEligible(x)).ToList();
+            if (same.Count > 0 && p > same.Max(x => x.result.performanceScore) && !today.Any(x => x.result.recordBonus))
+            {
+                s.result.recordBonus = true;
+                coins += 5;
+            }
+            return coins + (p >= 90 ? 8 : p >= 80 ? 6 : p >= 70 ? 4 : p >= 60 ? 2 : 0);
+        }
+
+        // Provisional gameplay anchors in milliseconds, not population norms.
+        static float Speed(float ms, float fast, float slow) =>
+            ms <= 0 ? float.NaN : Math.Min(1f, Math.Max(0f, (slow-ms)/(slow-fast)));
+        static bool Right(CognitiveTrialRecord t) => t.outcome == TrialOutcome.Correct;
+        static float Ratio(float a, float b) => b > 0 ? Math.Min(1f, Math.Max(0f, a/b)) : float.NaN;
+
+        public static void Calculate(CognitiveAssessmentSession s, CognitiveGameResult r, List<CognitiveTrialRecord> v)
+        {
+            float total = 0;
+            void Part(string key, float value, int weight)
+            {
+                total += weight * value;
+                if (!float.IsNaN(value)) r.metrics.Add(new CognitiveMetric { key = key, value = 100*value,
+                    unit = "percent", description = $"權重 {weight}%" });
+            }
+            var wins = v.Where(Right).ToList();
+            int count = v.Count;
+            float success = Ratio(wins.Count,count);
+            float rt = r.medianCorrectReactionTimeMs;
+            if (wins.Count == 0)
+                r.metrics.RemoveAll(m => m.key=="median_correct_rt" || m.key=="rt_mad" || m.key=="robust_rt_variability");
+            if (count == 0) total = float.NaN;
+            else switch (s.gameId)
+            {
+                case "stroop_color_match":
+                    Part("correct",success,60);
+                    Part("speed",Speed(rt,1000,5000) * (success < .5f ? 0 : 1),25);
+                    Part("stability",wins.Count < 3 ? float.NaN : 1-Ratio(r.medianAbsoluteDeviationMs,rt),15);
+                    break;
+                case "number_order":
+                    var ids = new HashSet<int>(v.Select(t => t.roundIndex));
+                    var clicks = s.trials.Where(t => !t.isPractice && t.eventKind=="response" && ids.Contains(t.roundIndex)
+                        && string.IsNullOrEmpty(t.exclusionReason) && (Right(t) || t.outcome==TrialOutcome.Incorrect)).ToList();
+                    int hits = clicks.Count(Right);
+                    Part("sequence",Ratio(hits,clicks.Count),45);
+                    int steps = wins.Sum(t => t.stimulusCount);
+                    Part("speed",steps>0 ? Speed(wins.Sum(t => (float)t.roundElapsedMs)/steps,500,5000) : float.NaN,30);
+                    Part("progress",Ratio(hits,v.Sum(t => t.stimulusCount)),25);
+                    break;
+                case "number_sum":
+                    Part("completed",success,40);
+                    Part("efficiency",wins.Sum(t => t.minimumActionCount > 0 && t.minimumActionCount <= t.actionCount ?
+                        Ratio(t.minimumActionCount,t.actionCount) : float.NaN)/count,35);
+                    Part("rules",Ratio(v.Count(t => t.errorCount==0 && t.errorType!="sum_exceeded_target"),count),15);
+                    Part("speed",Speed(rt,2000,20000),10);
+                    break;
+                case "card_memory_battle":
+                    var known = v.Where(t => t.knownPair).ToList();
+                    Part("pairs",success,40);
+                    Part("recall",Ratio(known.Count(Right),known.Count),35);
+                    int dealt = v.GroupBy(t=>t.roundIndex).Sum(g=>g.First().difficulty);
+                    Part("progress",Ratio(wins.Count*2,dealt),15);
+                    Part("speed",Speed((float)v.Average(t => t.reactionTimeMs)/2,500,5000),10);
+                    break;
+                case "pipe_connection":
+                    var pipe = v[0];
+                    Part("completed",success,40);
+                    Part("efficiency",pipe.minimumActionCount > 0 && pipe.minimumActionCount <= pipe.actionCount ?
+                        Ratio(pipe.minimumActionCount,pipe.actionCount) : float.NaN,40);
+                    Part("speed",pipe.minimumActionCount>0 ? Speed(rt/pipe.minimumActionCount,2000,12000) : float.NaN,20);
+                    break;
+                case "supermarket_shopping":
+                    var shop = v[0];
+                    int bought = shop.actionCount-shop.errorCount;
+                    // No extra hint action in this game. Split its 20 points equally.
+                    Part("progress",Ratio(bought,shop.stimulusCount),45);
+                    Part("purchases",Ratio(bought,shop.actionCount),45);
+                    Part("speed",bought>0 ? Speed(rt/bought,3000,30000) : float.NaN,10);
+                    break;
+                case "true_false_life_quiz":
+                    Part("correct",success,70);
+                    Part("independent",Ratio(wins.Count(t => !t.usedHint),count),20);
+                    Part("answered",Ratio(r.correctCount+r.incorrectCount,count),10);
+                    break;
+                case "gopher_reaction":
+                    int bombs = v.Count(t => t.errorType=="bomb_hit");
+                    int avoided = v.Count(t => t.errorType=="bomb_avoided");
+                    Part("targets",Ratio(wins.Count,wins.Count+v.Count(t => t.errorType=="missed_visible_mole")),40);
+                    Part("shots",Ratio(wins.Count,wins.Count+r.incorrectCount),25);
+                    Part("speed",Speed(rt,250,1800),20);
+                    Part("avoidance",Ratio(avoided,bombs+avoided),15);
+                    break;
+                default: total = float.NaN; break;
+            }
+            r.hasScore = !float.IsNaN(total) && !float.IsInfinity(total);
+            if (!r.hasScore)
+            {
+                r.eligibleForTrend = false;
+                r.interpretationLevel = "descriptive_only";
+                r.dataQualityNote = "必要指標不足，僅保留原始紀錄";
+                return;
+            }
+            r.performanceScore = Mathf.Round(total*10)/10f;
+            r.metrics.Add(new CognitiveMetric { key="task_performance_index", value=r.performanceScore, unit="score_0_100" });
         }
     }
 }

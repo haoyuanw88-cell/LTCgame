@@ -21,6 +21,8 @@ public class Mole : MonoBehaviour
     private bool isBomb = false;
     private Image img;
     private float timer = 0f;
+    public float Elapsed { get; private set; }
+    public bool CanHit => isUp && !isHit;
 
     public bool IsBomb
     {
@@ -42,6 +44,8 @@ public class Mole : MonoBehaviour
         if (CognitiveGamePauseMenu.IsGamePaused) return;
         if (isUp && !isHit)
         {
+            if (manager && manager.TrackingPaused) return;
+            Elapsed += Time.deltaTime;
             timer -= Time.deltaTime;
 
             if (timer <= 0f)
@@ -72,6 +76,7 @@ public class Mole : MonoBehaviour
         isHit = false;
         isBomb = bomb;
         timer = upTime;
+        Elapsed = 0;
 
         if (img != null)
         {

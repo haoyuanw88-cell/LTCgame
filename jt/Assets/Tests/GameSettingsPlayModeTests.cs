@@ -12,6 +12,17 @@ namespace LTC.Tests
 {
     public sealed class GameSettingsPlayModeTests
     {
+        [TestCase(50, 50, 0)]
+        [TestCase(5, 2, 20)]
+        [TestCase(10, 0, 100)]
+        [TestCase(0, 3, 0)]
+        public void StroopScoreOffsetsGuessing(int correct, int wrong, int expected)
+        {
+            var method = TypeOf("ColorMatchStroopGameManager").GetMethod("RoundScore");
+            Assert.IsNotNull(method);
+            Assert.AreEqual(expected, method.Invoke(null, new object[] { correct, wrong }));
+        }
+
         private const string Key = "LTC_GameTutorialsEnabled";
         private const string UnlockKey = "LTC_UnlockAllLevels";
         private const string TaigiVoiceKey = "LTC_Assistant_TaigiVoice";

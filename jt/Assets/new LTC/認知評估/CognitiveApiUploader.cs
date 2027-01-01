@@ -18,6 +18,8 @@ namespace LTCCognitiveAssessment
     {
         public const string ApiBaseUrlPlayerPrefsKey = "LTC_CognitiveApiBaseUrl";
         static CognitiveApiUploader instance;
+        public static event Action<string,int> RewardConfirmed;
+        static readonly Dictionary<string,WeakReference<CognitiveGameResult>> pendingResults = new Dictionary<string,WeakReference<CognitiveGameResult>>();
         bool isProcessing;
         bool processingRequested;
         IPlayerIdentityProvider identityProvider;
@@ -46,6 +48,8 @@ namespace LTCCognitiveAssessment
             string directory = uploader.OwnerDirectory(session.anonymousUserId);
             Directory.CreateDirectory(directory);
             WindowsProtectedFile.WriteText(Path.Combine(directory, session.sessionId + ".json"), JsonUtility.ToJson(session, true));
+            if (session.result != null && session.result.requiresReceipt)
+                pendingResults[session.sessionId] = new WeakReference<CognitiveGameResult>(session.result);
             uploader.StartProcessing();
         }
 
@@ -123,7 +127,9 @@ namespace LTCCognitiveAssessment
         {
             string directory = OwnerDirectory(owner.LocalKey);
             if (!Directory.Exists(directory)) yield break;
-            foreach (string path in Directory.GetFiles(directory, "*.json"))
+            var paths = Directory.GetFiles(directory,"*.json");
+            Array.Sort(paths, (a,b)=>File.GetCreationTimeUtc(a).CompareTo(File.GetCreationTimeUtc(b)));
+            foreach (string path in paths)
             {
                 if (!owner.IsCurrent(identity)) yield break;
                 CognitiveAssessmentSession session;
@@ -157,22 +163,37 @@ namespace LTCCognitiveAssessment
                     }
                 }
 
-                bool uploaded = false;
+                bool uploaded = false, responseHasBalance = false, rejected = false;
                 AssessmentResponse uploadResponse = null;
                 yield return PostJson(owner, "/api/v1/assessments", BuildAssessmentJson(session), (ok, responseJson) =>
                 {
                     uploaded = ok;
                     if (!ok || string.IsNullOrWhiteSpace(responseJson)) return;
+                    responseHasBalance = responseJson.Contains("\"walletBalance\"");
                     try { uploadResponse = JsonUtility.FromJson<AssessmentResponse>(responseJson); }
                     catch (Exception exception) { Debug.LogWarning("雲端測驗回應格式錯誤：" + exception.Message); }
-                });
+                }, status => rejected = status == 400 && session.taskVersion == "5.0.0");
+                // Keep rejected evidence locally. One invalid round must not block later receipts.
+                if (rejected) continue;
                 if (!uploaded) break;
+                if (session.taskVersion=="5.0.0" && (uploadResponse==null || !uploadResponse.stored || !responseHasBalance))
+                    continue;
 
                 try { File.Delete(path); }
                 catch (Exception exception) { Debug.LogWarning("資料已同步，但無法刪除待傳檔案：" + exception.Message); }
                 if (!owner.IsCurrent(identity)) yield break;
-                if (uploadResponse != null && uploadResponse.walletBalance >= 0)
+                if (uploadResponse != null && responseHasBalance && uploadResponse.walletBalance >= 0)
                     CoinData.SetCoins(uploadResponse.walletBalance);
+                if (uploadResponse!=null && session.taskVersion=="5.0.0")
+                {
+                    if(pendingResults.TryGetValue(session.sessionId,out var reference) && reference.TryGetTarget(out var result))
+                    {
+                        result.coins=uploadResponse.rewardCoins;
+                        result.credited=true;
+                    }
+                    pendingResults.Remove(session.sessionId);
+                    RewardConfirmed?.Invoke(session.sessionId,uploadResponse.rewardCoins);
+                }
                 Debug.Log("認知測驗已同步至資料庫：" + session.uploadSessionId);
             }
         }
@@ -194,7 +215,8 @@ namespace LTCCognitiveAssessment
             });
         }
 
-        IEnumerator PostJson(UploadContext owner, string route, string json, Action<bool, string> completed)
+        IEnumerator PostJson(UploadContext owner, string route, string json, Action<bool, string> completed,
+            Action<long> reportStatus = null)
         {
             byte[] body = Encoding.UTF8.GetBytes(json);
             using (var request = new UnityWebRequest(owner.ApiBaseUrl + route, UnityWebRequest.kHttpVerbPOST))
@@ -207,6 +229,7 @@ namespace LTCCognitiveAssessment
                 request.redirectLimit = 0;
                 yield return request.SendWebRequest();
                 bool ok = request.result == UnityWebRequest.Result.Success;
+                reportStatus?.Invoke(request.responseCode);
                 if (!ok)
                     Debug.LogWarning("認知資料暫存於本機，API 尚未同步：" + request.error);
                 completed(ok, ok ? request.downloadHandler.text : string.Empty);
@@ -246,8 +269,11 @@ namespace LTCCognitiveAssessment
                 sessionId = session.uploadSessionId,
                 sessionToken = session.uploadSessionToken,
                 gameCode = GameCode(session.gameId),
+                clientId = session.sessionId,
+                level = session.result?.level ?? 0,
+                inputMethod = session.inputMethod,
                 taskVersion = session.taskVersion,
-                mode = "legacy",
+                mode = session.scoringVersion == CognitiveProtocolRegistry.ScoringVersion ? "standard" : "legacy",
                 startedAtUtc = ToIsoUtc(session.startedAtUnixMs),
                 endedAtUtc = ToIsoUtc(session.endedAtUnixMs),
                 completionStatus = session.completed ? "completed" : "aborted"
@@ -279,12 +305,10 @@ namespace LTCCognitiveAssessment
                     {
                         metricCode = metricCode,
                         value = metric.value,
-                        calculationVersion = metric.key.Length == 3 && metric.key.ToUpperInvariant() == metricCode ? "numeric-v2" : session.scoringVersion,
+                        calculationVersion = session.scoringVersion=="4.0.0" && metric.key.Length==3 &&
+                            metric.key.ToUpperInvariant()==metricCode ? "numeric-v2" : session.scoringVersion,
                         domainCode = domainCode,
-                        // Completed task scores are visible in play history; other metrics retain quality screening.
-                        qualityFlag = session.result.eligibleForTrend ||
-                            (session.completed && session.gameId != "number_order" && session.gameId != "number_sum"
-                                && metric.key == "task_performance_index") ? "valid" : "review"
+                        qualityFlag = session.result.eligibleForTrend ? "valid" : "review"
                     });
                 }
             }
@@ -457,6 +481,7 @@ namespace LTCCognitiveAssessment
         }
         [Serializable] sealed class AssessmentRequest
         {
+            public string clientId, inputMethod; public int level;
             public string taskVersion; public string mode;
 			public string sessionId; public string sessionToken; public string gameCode;
 			public string startedAtUtc; public string endedAtUtc;

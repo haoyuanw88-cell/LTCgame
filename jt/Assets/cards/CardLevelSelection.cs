@@ -121,6 +121,9 @@ public sealed class CardLevelSelection : MonoBehaviour
         if (pauseMenu != null && pauseMenu.pauseButton != null) pauseMenu.pauseButton.gameObject.SetActive(false);
     }
 
+    public bool HasNext => completionNextButton && completionNextButton.interactable;
+    public void ReplayLevel() { if (SelectedIndex >= 0) StartLevel(SelectedIndex); }
+
     public void PlayNextLevel()
     {
         if (!lastWin || completionPanel == null || !completionPanel.activeSelf || !manager.IsBattleEnded) return;

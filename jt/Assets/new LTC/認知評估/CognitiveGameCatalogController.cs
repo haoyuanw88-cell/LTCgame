@@ -525,7 +525,7 @@ public class CognitiveGameCatalogController : MonoBehaviour
 
 private void BuildStatisticsPage(Transform parent)
     {
-        statisticsTitle = CreateText(parent, "統計標題", "過去 30 天認知趨勢", 42, FontStyles.Bold,
+        statisticsTitle = CreateText(parent, "統計標題", "過去 30 天 V5 表現趨勢", 42, FontStyles.Bold,
             TextAlignmentOptions.Center);
         statisticsTitle.color = textColor;
         SetRect(statisticsTitle.rectTransform, new Vector2(0.08f, 0.885f), new Vector2(0.92f, 0.97f),
@@ -546,7 +546,7 @@ private void BuildStatisticsPage(Transform parent)
             new Vector2(0.94f, 0.65f));
         AddSoftShadow(chartPanel);
 
-        statisticsChartLabel = CreateText(chartPanel.transform, "目前能力", "綜合認知表現", 25,
+        statisticsChartLabel = CreateText(chartPanel.transform, "目前能力", "翻牌記憶", 25,
             FontStyles.Bold, TextAlignmentOptions.Left);
         statisticsChartLabel.color = textColor;
         SetRect(statisticsChartLabel.rectTransform, new Vector2(0.05f, 0.84f), new Vector2(0.57f, 0.97f),
@@ -598,7 +598,7 @@ private void BuildStatisticsPage(Transform parent)
             0.75f, 0.98f);
         UpdateStatisticsDateLabels();
 
-        CreateStatisticsFilter(parent, "綜合", "綜合", accentColor, 0.06f, 0.265f);
+        CreateStatisticsFilter(parent, "綜合", "翻牌", accentColor, 0.06f, 0.265f);
         CreateStatisticsFilter(parent, "注意力", "注意力", new Color(0.37f, 0.69f, 0.57f), 0.275f, 0.475f);
         CreateStatisticsFilter(parent, "處理速度", "處理速度", orangeColor, 0.485f, 0.685f);
         CreateStatisticsFilter(parent, "執行功能", "執行功能", new Color(0.49f, 0.48f, 0.72f), 0.695f, 0.94f);
@@ -978,12 +978,14 @@ private void BuildStatisticsPage(Transform parent)
         LTCLocalizedText.Set(detailTitle, game.title);
         detailSummary.text = "主要觀察：\n" + game.summary;
         detailInstructions.text = "玩法：\n" + game.instructions;
-        CognitiveProfile profile = CognitiveAssessmentService.BuildProfile();
-        CognitiveDomainScore score = profile.domains.FirstOrDefault(item => item.domain == game.domain);
-        detailRecord.text = score == null
-            ? "最近紀錄：尚無有效紀錄。完成遊戲後會顯示趨勢。\n\n" + profile.disclaimer
-            : "最近紀錄：" + score.score.ToString("F0") + "/100（最近 " + score.contributingSessions +
-              " 次有效紀錄）\n" + score.interpretation + "\n\n" + profile.disclaimer;
+        string id = game.sceneName switch {
+            "js"=>"stroop_color_match", "mb"=>"number_order", "mb2"=>"number_sum",
+            "gopher"=>"gopher_reaction", "CardsGame"=>"card_memory_battle", "PipeGame"=>"pipe_connection",
+            "SupermarketGame"=>"supermarket_shopping", "TextPuzzleGame"=>"true_false_life_quiz", _=>null
+        };
+        var recent = V5Score.Comparable(CognitiveAssessmentService.GetStatisticsHistory(), id).Take(5).ToList();
+        detailRecord.text = recent.Count < 3 ? "同款同關完成至少 3 場有效紀錄後顯示近期表現。" :
+            $"V5 最近 {recent.Count} 場表現中位數　{V5Score.Median(recent.Select(x=>x.result.performanceScore)):0.#} / 100\n僅供遊戲內比較。";
         catalogPage.SetActive(false);
         statisticsPage.SetActive(false);
         profilePage.SetActive(false);
@@ -1100,7 +1102,7 @@ private void BuildStatisticsPage(Transform parent)
             profileEducationValue.text = ProfileEducationLabel(PlayerPrefs.GetString("LTC_ProfileEducation", string.Empty));
         if (profileCoinValue != null) profileCoinValue.text = CoinData.TotalCoins.ToString();
         if (profileRecordValue != null)
-            profileRecordValue.text = profile.domains.Sum(item => item.contributingSessions) + " 次";
+            profileRecordValue.text = CognitiveAssessmentService.GetStatisticsHistory(int.MaxValue).Count + " 次";
         UpdateDailyLoginUI();
     }
 
@@ -1198,16 +1200,21 @@ private void RefreshTrendChart()
                 domain = CognitiveDomain.ExecutiveFunctionNumericalReasoning;
                 break;
             default:
-                label = "綜合認知表現";
+                label = "翻牌記憶";
                 color = new Color(0.22f, 0.53f, 0.62f);
                 domain = null;
                 break;
         }
 
-        float[] values = CognitiveAssessmentService.BuildDailyTrend(domain, statisticsRangeDays);
+        var original = statisticsPage.transform.Find("篩選_綜合")?.GetComponentInChildren<TMP_Text>();
+        if (original) original.text = "翻牌";
+        string game = chartSelection == ChartSelection.Attention ? "stroop_color_match" :
+            chartSelection == ChartSelection.ProcessingSpeed ? "number_order" :
+            chartSelection == ChartSelection.Executive ? "number_sum" : "card_memory_battle";
+        float[] values = CognitiveAssessmentService.BuildDailyTrend(domain, statisticsRangeDays, game);
         int recordedDays = values.Count(value => !float.IsNaN(value));
         if (statisticsTitle != null)
-            statisticsTitle.text = "過去 " + statisticsRangeDays + " 天認知趨勢";
+            statisticsTitle.text = "過去 " + statisticsRangeDays + " 天 V5 表現趨勢";
         UpdateStatisticsDateLabels();
         statisticsChartLabel.text = recordedDays == 0
             ? label + "｜尚無有效紀錄"

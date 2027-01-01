@@ -58,6 +58,11 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
     private float clearTime;
     private int failures;
     private int successfulPurchases;
+    private Sprite lastProduct;
+    private string purchaseStatus;
+    private bool purchaseAccepted;
+    private int totalRequired;
+    private GUIStyle basketStyle;
     private int trialIndex;
     private int randomSeed;
     private bool cleared;
@@ -78,6 +83,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
     private string lastResult;
 
     public bool IsCleared => cleared;
+    public int BasketCount => successfulPurchases;
     public bool IsGameStarted => gameStarted;
 
     private void Awake()
@@ -175,6 +181,8 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
         randomSeed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
         trialIndex = 0;
         successfulPurchases = 0;
+        lastProduct = null;
+        totalRequired = requiredProducts.Where(item => item != null && item.productImage != null).Sum(item => item.remaining);
         assessmentCompleted = false;
         assessmentSessionId = CognitiveAssessmentService.BeginGame(
             "supermarket_shopping",
@@ -206,16 +214,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
         tutorialPanel.SetActive(LTCGameSettings.TutorialsEnabled);
         var artwork = tutorialPanel.GetComponentsInChildren<SpriteRenderer>(true)
             .FirstOrDefault(sprite => sprite.sprite != null &&
-                sprite.sprite.name == "88dce8c5-abc8-4ab0-8cb1-70983c8a0a92_0");
-        var parchment = new Color32(255, 234, 218, 255);
-        LTCSpriteLanguageCaption.Add(artwork, new Rect(.43f, .60f, .37f, .12f),
-            "點擊獲得物品", parchment, Color.black, 94);
-        LTCSpriteLanguageCaption.Add(artwork, new Rect(.14f, .45f, .16f, .15f),
-            "目標", parchment, Color.black, 88);
-        LTCSpriteLanguageCaption.Add(artwork, new Rect(0, .055f, .22f, .12f),
-            "移動場景", parchment, Color.black, 76);
-        LTCSpriteLanguageCaption.Add(artwork, new Rect(.42f, .025f, .25f, .05f),
-            "失敗：0　時間：1.1秒", Color.white, Color.black, 28);
+                sprite.sprite.name == "ShoppingTutorialWatercolor");
         gameStarted = false;
         targetPanelYOffset = 0f;
         currentPanelYOffset = 0f;
@@ -223,7 +222,9 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
 
         if (tutorialView == null && artwork != null)
             tutorialView = LTCIllustratedTutorialView.Create(tutorialPanel.transform, "超市採購教學",
-                new[] { artwork }, null, null, null, StartGame);
+                new[] { artwork }, null, new[] {
+                    "看清單記住商品和數量，按箭頭到貨架。每點一下買 1 件。\n點清單可再看還缺幾件。選錯或多點不會加入，買齊就過關！"
+                }, null, StartGame);
 
         GameObject closeButton = FindObjectByName(tutorialCloseButtonName);
         if (closeButton == null || !IsChildOf(closeButton.transform, tutorialPanel.transform))
@@ -323,11 +324,15 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
         if (!gameStarted || cleared || product == null)
             return;
 
+        lastProduct = product.sprite;
         ShoppingRequirement match = requiredProducts.Find(
             item => item != null && item.productImage == product.sprite && item.remaining > 0);
 
         if (match == null)
         {
+            purchaseAccepted = false;
+            purchaseStatus = requiredProducts.Exists(item => item != null && item.productImage == product.sprite)
+                ? "已買齊，沒有再加入" : "不在清單，沒有加入";
             failures++;
             RecordPurchaseTrial(product, false, "unlisted_or_extra_product");
             return;
@@ -336,6 +341,9 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
         RecordPurchaseTrial(product, true, "");
         successfulPurchases++;
         match.remaining--;
+        purchaseAccepted = true;
+        purchaseStatus = $"已加入 1 件　{match.quantity - match.remaining} / {match.quantity} 件" +
+            (match.remaining == 0 ? "　已買齊" : "");
 
         bool allDone = requiredProducts.Count > 0;
         foreach (ShoppingRequirement item in requiredProducts)
@@ -352,8 +360,15 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             cleared = true;
             clearTime = Time.time - startTime;
             CompleteAssessment();
-            if (levelSelection != null) levelSelection.ShowCompletion(clearTime, failures);
-            else LTCReturnHomeButton.Show();
+            if (levelSelection != null)
+            {
+                LTCLevelSelection.MarkCleared(SupermarketLevelCatalog.ResourceName, CurrentLevel);
+                levelSelection.ShowCompletion(clearTime, failures, resultV5.ScoreLabel);
+            }
+            MeadowUI.Result(6,$"採購成功　金幣 +{resultV5.coins}",resultV5,levelSelection?levelSelection.SelectedIndex+1:0,
+                $"買齊　{successfulPurchases} 件|成功加入購物籃的指定商品件數。",
+                $"錯買　{failures} 次|選到非清單商品或超過需求的次數。",
+                $"用時　{clearTime:0.0} 秒|從開始採購至買齊商品的遊戲時間。");
         }
     }
 
@@ -371,7 +386,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             eventKind = "response",
             randomSeed = randomSeed,
             difficulty = Mathf.Max(1, requiredProducts.Count),
-            stimulusCount = requiredProducts.Count,
+            stimulusCount = totalRequired,
             condition = "shopping_list_selection",
             stimulus = BuildRemainingListSnapshot(),
             expectedAnswer = "required_product",
@@ -382,6 +397,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
         });
     }
 
+    private CognitiveGameResult resultV5;
     private void CompleteAssessment()
     {
         if (assessmentCompleted || string.IsNullOrEmpty(assessmentSessionId))
@@ -396,9 +412,9 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             eventKind = "round_summary",
             randomSeed = randomSeed,
             difficulty = Mathf.Max(1, requiredProducts.Count),
-            stimulusCount = requiredProducts.Count,
+            stimulusCount = totalRequired,
             condition = "shopping_completion",
-            stimulus = "required=" + requiredProducts.Count + "|successes=" + successfulPurchases + "|failures=" + failures,
+            stimulus = "required=" + totalRequired + "|successes=" + successfulPurchases + "|failures=" + failures,
             expectedAnswer = "complete_list",
             userAnswer = "complete_list",
             outcome = TrialOutcome.Correct,
@@ -407,11 +423,11 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
             actionCount = successfulPurchases + failures,
             errorCount = failures
         });
-        CognitiveAssessmentService.CompleteGame(
+        resultV5 = CognitiveAssessmentService.CompleteGame(
             assessmentSessionId,
             CognitiveDomain.WorkingMemory,
             0f,
-            requiredProducts.Count);
+            totalRequired, failures, levelSelection ? levelSelection.SelectedIndex+1 : 0);
     }
 
     private string BuildRemainingListSnapshot()
@@ -509,16 +525,38 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
 
         CreateStyles();
         DrawShoppingList();
+        if (!cleared && !CognitiveGamePauseMenu.IsGamePaused) DrawBasket();
 
         if (cleared && levelSelection == null)
         {
             Rect box = new Rect(Screen.width * 0.25f, Screen.height * 0.32f,
                 Screen.width * 0.5f, Screen.height * 0.28f);
             GUI.Box(box, string.Empty, resultBoxStyle);
-            string result = $"過關！\n時間：{clearTime:0.00} 秒\n失敗次數：{failures}";
+            string result = $"{resultV5?.ScoreLabel}　金幣 +{resultV5?.coins}\n時間：{clearTime:0.00} 秒\n失敗次數：{failures}";
             if (LTCGameLanguage.Current == LTCGameLanguageMode.Mandarin) GUI.Label(box, result, resultStyle);
             else DrawLocalizedStatus(ref localizedResult, ref lastResult, box, result, resultStyle);
         }
+    }
+
+    private void DrawBasket()
+    {
+        if (basketStyle == null)
+            basketStyle = new GUIStyle(listStyle) { alignment = TextAnchor.MiddleCenter };
+        float h = Screen.height * .078f;
+        // Leave the top shelf visible. When the list is open use the gap between shelves.
+        float listTop = Screen.height - gameCamera.WorldToScreenPoint(panelRenderer.bounds.max).y;
+        float barTop = listTop > Screen.height * .92f ? Screen.height * .83f : Screen.height * .155f;
+        var bar = new Rect(Screen.width * .22f, barTop, Screen.width * .56f, h);
+        var border = lastProduct && !purchaseAccepted ? new Color32(158,65,34,255) : new Color32(62,100,54,255);
+        GUI.DrawTexture(bar, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, border, 0, h/2);
+        GUI.DrawTexture(new Rect(bar.x+2,bar.y+2,bar.width-4,h-4),Texture2D.whiteTexture,
+            ScaleMode.StretchToFill,true,0,new Color32(255,249,229,255),0,h/2);
+        if (lastProduct) DrawSprite(new Rect(bar.x+h*.36f,bar.y+h*.12f,h*.76f,h*.76f),lastProduct);
+        bar.xMin += lastProduct ? h*1.1f : 0;
+        basketStyle.fontSize = Mathf.Max(11, (int)Mathf.Min(h*.46f, bar.width/25f));
+        basketStyle.normal.textColor = border;
+        GUI.Label(bar, lastProduct ? $"{purchaseStatus}　共 {successfulPurchases}/{totalRequired} 件"
+            : $"每點一下買 1 件，買齊 {totalRequired} 件就過關", basketStyle);
     }
 
     private void DrawShoppingList()
@@ -565,7 +603,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
                     iconY + iconSize,
                     slotWidth,
                     panel.height * 0.22f);
-                GUI.Label(countRect, $"× {item.remaining}", listStyle);
+                GUI.Label(countRect, item.remaining == 0 ? "買齊" : $"缺 {item.remaining}", listStyle);
             }
         }
 
@@ -634,6 +672,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
 
         listStyle = new GUIStyle(GUI.skin.label)
         {
+            font = Resources.Load<Font>("SocialArt/RecapFont"),
             alignment = TextAnchor.MiddleCenter,
             fontSize = Mathf.Clamp(Mathf.RoundToInt(Screen.height / 42f), 14, 28),
             fontStyle = FontStyle.Bold,
@@ -661,6 +700,7 @@ public class SupermarketGame : MonoBehaviour, ICognitiveGamePauseTarget
 
 public class ProductClick : MonoBehaviour
 {
+    private Color original;
     private SupermarketGame game;
     private SpriteRenderer sprite;
 
@@ -668,6 +708,7 @@ public class ProductClick : MonoBehaviour
     {
         game = owner;
         sprite = GetComponent<SpriteRenderer>();
+        original = sprite.color;
     }
 
     private void OnMouseDown()
@@ -676,19 +717,19 @@ public class ProductClick : MonoBehaviour
         if (game == null || !game.IsGameStarted || game.IsCleared)
             return;
 
+        int before = game.BasketCount;
         game.Buy(sprite);
         StopAllCoroutines();
-        StartCoroutine(ClickFlash());
+        StartCoroutine(ClickFlash(game.BasketCount > before));
     }
 
-    private IEnumerator ClickFlash()
+    private IEnumerator ClickFlash(bool added)
     {
         if (sprite == null)
             yield break;
 
-        Color original = sprite.color;
-        sprite.color = new Color(0.65f, 1f, 0.65f, original.a);
-        yield return new WaitForSeconds(0.12f);
+        sprite.color = added ? new Color(0.65f, 1f, 0.65f, original.a) : new Color(1f,.58f,.4f,original.a);
+        yield return new WaitForSeconds(0.24f);
         sprite.color = original;
     }
 }

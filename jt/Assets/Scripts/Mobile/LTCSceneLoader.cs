@@ -267,6 +267,8 @@ namespace LTC.Mobile
 
         private static Font CreateFont(int size)
         {
+            if (Application.platform == RuntimePlatform.WebGLPlayer)
+                return Resources.Load<Font>("SocialArt/RecapFont");
             string[] candidates = { "Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans CJK SC", "Arial" };
             Font font = Font.CreateDynamicFontFromOSFont(candidates, size);
             return font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");

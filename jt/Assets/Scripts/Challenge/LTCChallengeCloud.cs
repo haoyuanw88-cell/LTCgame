@@ -17,6 +17,7 @@ public sealed class LTCChallengeCloud : MonoBehaviour
     {
         public string runId;
         public int score;
+        public string scoringVersion;
         public string finishedAt;
     }
 
@@ -51,7 +52,7 @@ public sealed class LTCChallengeCloud : MonoBehaviour
     {
         string key = Prefix + "legacy_" + localKey;
         if (PlayerPrefs.HasKey(key)) return;
-        PlayerPrefs.SetInt(key, LTCChallengeScores.Best(localKey));
+        PlayerPrefs.SetInt(key, LTCChallengeScores.LegacyBest(localKey));
         PlayerPrefs.Save();
     }
 
@@ -63,6 +64,7 @@ public sealed class LTCChallengeCloud : MonoBehaviour
         {
             runId = Guid.NewGuid().ToString(),
             score = score,
+            scoringVersion = "5.0.0",
             finishedAt = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture)
         });
         Save(key, pending);

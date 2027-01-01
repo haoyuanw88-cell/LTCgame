@@ -591,13 +591,12 @@ private void BindResultReturnButton()
         isGameRunning = false;
         HideAllButtons();
 
-        earnedCoins = completedRoundCount * coinPerCompletedRound + score / coinPerScoreUnit;
-        CoinData.AddCoins(earnedCoins);
         CognitiveGameResult cognitiveResult = CognitiveAssessmentService.CompleteGame(
             assessmentSessionId,
             CognitiveDomain.ExecutiveFunctionNumericalReasoning,
             0f,
             maxButtonCount, score);
+        earnedCoins = cognitiveResult.coins;
 
         if (resultPanel != null)
         {
@@ -611,6 +610,6 @@ private void BindResultReturnButton()
         if (resultText != null) resultText.text =
             "數字規劃表現\n完成關卡  " + completedRoundCount + " 關\n超過目標  " + wrongClickCount + " 次";
         if (resultNoteText != null) resultNoteText.text =
-            "執行功能與數字推理｜本次表現指數 " + cognitiveResult.performanceScore.ToString("F0") + "/100\n" + cognitiveResult.dataQualityNote;
+            "執行功能與數字推理｜" + cognitiveResult.ScoreLabel + "\n" + cognitiveResult.dataQualityNote;
     }
 }

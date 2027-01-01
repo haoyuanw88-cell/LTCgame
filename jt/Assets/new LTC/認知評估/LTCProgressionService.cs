@@ -37,7 +37,8 @@ namespace LTCCognitiveAssessment
     {
         public string gameId;
         public int completedCount;
-        public float bestScore;
+        public float bestScore; // legacy, retained for existing unlocks
+        public float bestScoreV5;
         public float bestAccuracy;
     }
 
@@ -111,7 +112,7 @@ namespace LTCCognitiveAssessment
 
             LTCGameProgress game = GetOrCreateGameProgress(session.gameId);
             game.completedCount++;
-            game.bestScore = Mathf.Max(game.bestScore, session.result.performanceScore);
+            if (session.result.eligibleForTrend) game.bestScoreV5 = Mathf.Max(game.bestScoreV5, session.result.performanceScore);
             game.bestAccuracy = Mathf.Max(game.bestAccuracy, session.result.accuracy);
 
             data.dailyCompletedGames++;
@@ -186,7 +187,7 @@ namespace LTCCognitiveAssessment
                 EnsureAchievement(game.Id + "_veteran", game.Name + "・熟能生巧",
                     "累計完成 5 次「" + game.Name + "」", game.Id, 5f, 25);
                 EnsureAchievement(game.Id + "_expert", game.Name + "・高分挑戰",
-                    "在「" + game.Name + "」取得 80 分以上", game.Id, 80f, 20);
+                    "在「" + game.Name + "」V5 表現達 80 分以上", game.Id, 80f, 20);
             }
         }
 
@@ -213,7 +214,7 @@ namespace LTCCognitiveAssessment
             {
                 LTCGameProgress game = data.games.FirstOrDefault(item => item.gameId == gameInfo.Id);
                 int count = game == null ? 0 : game.completedCount;
-                float score = game == null ? 0f : game.bestScore;
+                float score = game == null ? 0f : game.bestScoreV5;
                 reward += UpdateEntry(gameInfo.Id + "_first", count, grantRewards);
                 reward += UpdateEntry(gameInfo.Id + "_veteran", count, grantRewards);
                 reward += UpdateEntry(gameInfo.Id + "_expert", score, grantRewards);
@@ -231,7 +232,7 @@ namespace LTCCognitiveAssessment
 
         static bool EnsureDailyQuests()
         {
-            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            string today = DateTime.UtcNow.AddHours(8).ToString("yyyy-MM-dd");
             if (data.dayKey == today && data.dailyQuests.Count == 3) return false;
 
             data.dayKey = today;
@@ -239,7 +240,7 @@ namespace LTCCognitiveAssessment
             data.dailyUniqueGames.Clear();
             data.dailyQuests.Clear();
 
-            GameInfo focus = Games[DateTime.Now.DayOfYear % Games.Length];
+            GameInfo focus = Games[DateTime.UtcNow.AddHours(8).DayOfYear % Games.Length];
             data.dailyQuests.Add(NewDaily("daily_warmup", "今日暖身", "完成任意遊戲 1 次", string.Empty, 1f, 10));
             data.dailyQuests.Add(NewDaily("daily_variety", "多元訓練", "完成 2 種不同遊戲", string.Empty, 2f, 20));
             data.dailyQuests.Add(NewDaily("daily_focus_" + focus.Id, "今日指定：" + focus.Name,

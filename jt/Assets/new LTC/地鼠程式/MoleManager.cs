@@ -25,6 +25,18 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
     public float spawnInterval = 1.5f;
     public float moleVisibleTime = 3f;
     public int targetScore = 100;
+    public bool practiceMode;
+    float activeSeconds;
+    bool tracking, mouseInput;
+    public bool TrackingPaused {
+        get {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return false;
+#else
+            return tracking && !mouseInput && handDataSource && !handDataSource.HasLatestResult;
+#endif
+        }
+    }
 
     [Header("炸彈設定")]
     [Range(0f, 1f)]
@@ -101,7 +113,7 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         UpdateScoreUI();
         if (LTCGameSettings.TutorialsEnabled)
         {
-            tutorialView = GopherTutorialView.Create(transform, CloseTutorial);
+            tutorialView = GopherTutorialView.Create(transform, CloseTutorial, () => { practiceMode=true; CloseTutorial(); });
             if (countdownText != null) countdownText.gameObject.SetActive(false);
         }
         StartCoroutine(WaitCameraThenCountdown());
@@ -112,9 +124,17 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         if (CognitiveGamePauseMenu.IsGamePaused) return;
         if (!gameRunning || gameEnded) return;
 
+#if !UNITY_WEBGL || UNITY_EDITOR
+        if (handDataSource && handDataSource.HasLatestResult) tracking = true;
+#endif
+        if (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame) mouseInput = true;
+        if (TrackingPaused) { if (ScoreTex) ScoreTex.text = "等待手勢"; return; }
+        activeSeconds += Time.deltaTime;
+        UpdateScoreUI();
+        if (!practiceMode && activeSeconds >= 60f) { EndGame(); return; }
         timer += Time.deltaTime;
 
-        if (timer >= spawnInterval)
+        if (timer >= spawnInterval && (practiceMode || activeSeconds + moleVisibleTime < 60f))
         {
             SpawnRandomMole();
             timer = 0f;
@@ -260,13 +280,14 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
                 m = hit.collider.GetComponentInParent<Mole>();
             }
 
-            if (m != null && m.isUp)
+            if (m != null && m.CanHit)
             {
                 if (m.IsBomb)
                 {
                     m.OnHit();
                     bombHitCount++;
-                    RecordGopherTrial("bomb", "gopher", TrialOutcome.Incorrect, "bomb_hit", false);
+                    if (!practiceMode) AddScore(-10);
+                    RecordGopherTrial("bomb", "gopher", TrialOutcome.Incorrect, "bomb_hit", false, m.Elapsed);
                 }
                 else
                 {
@@ -274,9 +295,9 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
 
                     AddScore(scorePerHit);
                     hitCount++;
-                    RecordGopherTrial("gopher", "gopher", TrialOutcome.Correct, "", false);
+                    RecordGopherTrial("gopher", "gopher", TrialOutcome.Correct, "", false, m.Elapsed);
 
-                    if (score >= targetScore)
+                    if (practiceMode && score >= targetScore)
                     {
                         EndGame();
                     }
@@ -299,7 +320,9 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         if (!gameRunning || gameEnded) return;
         if (mole == null) return;
 
-        if (!mole.IsBomb)
+        if (mole.IsBomb)
+            RecordGopherTrial("bomb","avoid",TrialOutcome.Omitted,"bomb_avoided",true);
+        else
         {
             missCount++;
             RecordGopherTrial("gopher", "gopher", TrialOutcome.Omitted, "missed_visible_mole", true);
@@ -316,7 +339,7 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
     {
         if (ScoreTex != null)
         {
-            ScoreTex.text = score.ToString();
+            ScoreTex.text = practiceMode ? $"練習 {score}/{targetScore}" : $"{score} 分　{Mathf.Max(0,Mathf.CeilToInt(60-activeSeconds))} 秒";
         }
     }
 
@@ -327,22 +350,27 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
 
         HideAllMoles();
 
-        earnedCoins = hitCount * coinPerHit + clearBonusCoins;
-        CoinData.AddCoins(earnedCoins);
 
+        if (practiceMode)
+        {
+            CognitiveAssessmentService.CancelGame(assessmentSessionId);
+            MeadowUI.Result(3,"練習完成",null,0,$"命中　{hitCount} 次",$"漏掉　{missCount} 次",$"誤抓　{bombHitCount} 次");
+            return;
+        }
         float accuracy = shotCount > 0
             ? (float)hitCount / shotCount * 100f
             : 0f;
-        CognitiveAssessmentService.CompleteGame(
+        var cognitiveResult = CognitiveAssessmentService.CompleteGame(
             assessmentSessionId,
             CognitiveDomain.ProcessingSpeedVisualSearch,
             0f,
-            score, score);
+            score, score, 0, mouseInput ? "touch_or_mouse" : "hand_tracking");
+        earnedCoins = cognitiveResult.coins;
 
         if (resultPanel != null)
         {
             resultPanel.SetActive(false);
-            MeadowUI.Result(3,$"{score} 分　金幣 +{earnedCoins}",null,0,$"命中　{hitCount} 次|成功抓到地鼠的次數。",$"漏掉　{missCount} 次|未抓到的地鼠數。",$"誤抓炸彈　{bombHitCount} 次|誤抓非目標物的次數。",$"出手　{shotCount} 次|所有出手的次數。","命中率　"+(shotCount>0?accuracy.ToString("0.#")+"%":"—")+"|命中次數除以出手次數，不是除以出現的地鼠數。");
+            MeadowUI.Result(3,$"{score} 分　金幣 +{earnedCoins}",cognitiveResult,0,$"命中　{hitCount} 次|成功抓到地鼠的次數。",$"漏掉　{missCount} 次|未抓到的地鼠數。",$"誤抓炸彈　{bombHitCount} 次|誤抓非目標物的次數。",$"出手　{shotCount} 次|所有出手的次數。","命中率　"+(shotCount>0?accuracy.ToString("0.#")+"%":"—")+"|命中次數除以出手次數，不是除以出現的地鼠數。");
         }
 
         if (resultText != null)
@@ -372,14 +400,11 @@ public class MoleManager : MonoBehaviour, ICognitiveGamePauseTarget
         }
     }
 
-    void RecordGopherTrial(string stimulus, string expectedAnswer, TrialOutcome outcome, string errorType, bool timedOut)
+    void RecordGopherTrial(string stimulus, string expectedAnswer, TrialOutcome outcome, string errorType, bool timedOut, float latency = 0)
     {
         if (string.IsNullOrEmpty(assessmentSessionId)) return;
 
-        float previousActionTime = lastMediaPipeHitTime > 0f ? lastMediaPipeHitTime : gameStartTime;
-        int reactionTimeMs = timedOut
-            ? Mathf.RoundToInt(moleVisibleTime * 1000f)
-            : Mathf.RoundToInt(Mathf.Clamp(Time.time - previousActionTime, 0.1f, 10f) * 1000f);
+        int reactionTimeMs = Mathf.RoundToInt((timedOut ? moleVisibleTime : latency) * 1000f);
 
         trialIndex++;
         CognitiveAssessmentService.RecordTrial(assessmentSessionId, new CognitiveTrialRecord

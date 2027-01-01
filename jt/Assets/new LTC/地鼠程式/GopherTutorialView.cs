@@ -6,7 +6,7 @@ using UnityEngine.UI;
 /// <summary>One combined teaching panel using the supplied normal/bomb screenshots.</summary>
 public static class GopherTutorialView
 {
-    public static GameObject Create(Transform parent, Action close)
+    public static GameObject Create(Transform parent, Action close, Action practice = null)
     {
         var root = new GameObject("Gopher Tutorial", typeof(RectTransform), typeof(Canvas),
             typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -45,6 +45,13 @@ public static class GopherTutorialView
         LTCWarmUi.Surface(button.GetComponent<Image>(), new Color(.88f, .32f, .26f));
         button.gameObject.AddComponent<Button>().onClick.AddListener(() => close());
         Mark(button, "Close Cross", false, Color.white, .23f, .23f, .77f, .77f);
+        Label(card, "TitleMode", "60 秒　命中 +10　炸彈 −10", 25, .10f,.855f,.37f,.98f);
+        if (practice != null)
+        {
+            var option = Panel(card, "Practice", new Color(.78f,.88f,.65f),.70f,.87f,.98f,.98f);
+            option.gameObject.AddComponent<Button>().onClick.AddListener(() => practice());
+            Label(option,"PracticeLabel","練習至 100 分",28,0,0,1,1);
+        }
         return root;
     }
 

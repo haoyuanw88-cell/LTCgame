@@ -67,6 +67,7 @@ public class NumberOrderPoolGameManager : MonoBehaviour, ICognitiveGamePauseTarg
     private int randomSeed;
     private float trialStartTime;
     private float roundStartTime;
+    private float blockedSeconds;
     private int trialIndex;
     private float pauseCheckpointTimeLeft;
     private int pauseCheckpointTrialCount;
@@ -208,6 +209,7 @@ private void BindResultReturnButton()
         sortedNumbers.Sort();
         trialStartTime = Time.time;
         roundStartTime = Time.time;
+        blockedSeconds = 0;
     }
 
     int GenerateUniqueNumber()
@@ -383,7 +385,7 @@ private void BindResultReturnButton()
             randomSeed=randomSeed, difficulty=activeRoundButtons.Count, stimulusCount=activeRoundButtons.Count,
             condition=round>=negativeStartRound?"positive_and_negative":"positive_only", stimulus=string.Join(",",currentNumbers),
             expectedAnswer=string.Join(",",sortedNumbers), userAnswer=currentTargetIndex.ToString(), outcome=outcome,
-            reactionTimeMs=Mathf.RoundToInt((Time.time-roundStartTime)*1000f), roundElapsedMs=Mathf.RoundToInt((Time.time-roundStartTime)*1000f),
+            reactionTimeMs=Mathf.RoundToInt((Time.time-roundStartTime)*1000f), roundElapsedMs=Mathf.RoundToInt((Time.time-roundStartTime-blockedSeconds)*1000f),
             timedOut=outcome==TrialOutcome.Omitted, errorType=error
         });
     }
@@ -399,7 +401,9 @@ private void BindResultReturnButton()
             wrongImage.SetActive(true);
         }
 
+        float blockedStart = Time.time;
         yield return new WaitForSeconds(wrongImageShowTime);
+        blockedSeconds += Time.time - blockedStart;
 
         if (wrongImage != null)
         {
@@ -470,9 +474,8 @@ private void BindResultReturnButton()
             CognitiveDomain.ProcessingSpeedVisualSearch,
             0f,
             GetNumberCountForRound(Mathf.Max(1, round)), score);
-        earnedCoins = correctClickCount * coinPerCorrectClick + completedRounds * coinPerCompletedRound;
+        earnedCoins = cognitiveResult.coins;
 
-        CoinData.AddCoins(earnedCoins);
 
         if (resultPanel != null)
         {
@@ -486,6 +489,6 @@ private void BindResultReturnButton()
         if (resultText != null) resultText.text =
             "搜尋與排序表現\n完成關卡  " + completedRounds + " 關\n正確點擊  " + correctClickCount + " 次\n錯誤點擊  " + wrongClickCount + " 次";
         if (resultNoteText != null) resultNoteText.text =
-            "處理速度與視覺搜尋｜本次表現指數 " + cognitiveResult.performanceScore.ToString("F0") + "/100\n" + cognitiveResult.dataQualityNote;
+            "處理速度與視覺搜尋｜" + cognitiveResult.ScoreLabel + "\n" + cognitiveResult.dataQualityNote;
     }
 }

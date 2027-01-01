@@ -157,10 +157,10 @@ namespace LTC.Tests
         [TestCase(80f, new float[] { 80f, 80f, 80f, 80f }, "繼續保持")]
         [TestCase(40f, new float[] { 50f, 40f, 50f, 40f }, "繼續努力")]
         [TestCase(60f, new float[] { 60f, 60f, 60f, 60f }, "差距不大")]
-        [TestCase(100f, new float[] { 60f, 60f, 60f, 60f }, "這局的正確率比前幾局高")]
-        [TestCase(70f, new float[] { 100f, 100f, 100f, 100f }, "這局的正確率比前幾局低")]
-        [TestCase(80f, new float[] { 80f, 100f, 100f, 100f }, "最近兩局的正確率比先前低")]
-        [TestCase(60f, new float[] { 60f, 40f, 40f, 40f }, "最近兩局的正確率比先前高")]
+        [TestCase(100f, new float[] { 60f, 60f, 60f, 60f }, "這局的表現分數比前幾局高")]
+        [TestCase(70f, new float[] { 100f, 100f, 100f, 100f }, "這局的表現分數比前幾局低")]
+        [TestCase(80f, new float[] { 80f, 100f, 100f, 100f }, "最近兩局的表現分數比先前低")]
+        [TestCase(60f, new float[] { 60f, 40f, 40f, 40f }, "最近兩局的表現分數比先前高")]
         [TestCase(70f, new float[] { 90f, 50f, 70f, 70f }, "有高有低")]
         public void TrendFeedbackReflectsLevelAndChanges(float current, float[] previous, string expected)
         {
@@ -172,6 +172,8 @@ namespace LTC.Tests
         {
             Type type = quiz.GetType().Assembly.GetType("LTCCognitiveAssessment.CognitiveGameResult");
             object result = Activator.CreateInstance(type);
+            type.GetField("scoringVersion").SetValue(result, "5.0.0");
+            type.GetField("hasScore").SetValue(result, true);
             type.GetField("validResponseCount").SetValue(result, valid);
             type.GetField("trialCount").SetValue(result, 10);
             type.GetField("performanceScore").SetValue(result, 88.9f);

@@ -102,10 +102,11 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
     private int roundIndex;
     private int pairAttemptCount;
     private int matchedPairCount;
+    private readonly System.Collections.Generic.HashSet<Card> seenCards = new System.Collections.Generic.HashSet<Card>();
+    private float pairThinkingStart;
     private int randomSeed;
     private float totalPlayerFlipTime;
     private float flipTimerStartTime;
-    private float pairStartTime;
     private bool isProcessing;
     private bool battleEnded;
     private bool tutorialShowing;
@@ -266,6 +267,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
         roundAttackPoints = 0;
         roundHealPoints = 0;
         
+        roundIndex++;
         ClearBoard();
         BuildBoard();
         UpdateBattleUI("記住牌面位置！");
@@ -318,7 +320,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
         if (CognitiveGamePauseMenu.IsGamePaused) return;
         if (!CanClickCards() || revealedCards.Contains(card)) return;
         if (revealedCards.Count == 0)
-            pairStartTime = Time.time;
+            pairThinkingStart = totalPlayerFlipTime;
         RecordPlayerFlipTime();
 
         revealedCards.Add(card);
@@ -683,7 +685,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
         randomSeed = 0;
         totalPlayerFlipTime = 0f;
         flipTimerStartTime = 0f;
-        pairStartTime = 0f;
+        pairThinkingStart = 0f;
         isTimingPlayerFlip = false;
         assessmentCompleted = false;
         assessmentSessionId = null;
@@ -762,6 +764,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
     private void ClearBoard()
     {
         foreach (var c in allCards) if (c != null) Destroy(c.gameObject);
+        seenCards.Clear();
         allCards.Clear();
         revealedCards.Clear();
     }
@@ -770,6 +773,8 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
     {
         foreach (var c in allCards) if(c != null) c.FlipCard();
         yield return new WaitForSeconds(previewSeconds);
+        // The whole board is shown before input, and one mistake starts a fresh board.
+        if (previewSeconds > 0) foreach (var c in allCards) if (c) seenCards.Add(c);
         foreach (var c in allCards) if(c != null) c.TurnBack();
         yield return new WaitForSeconds(0.5f);
     }
@@ -1022,7 +1027,7 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
     private void StartCardAssessment()
     {
         randomSeed = Random.Range(int.MinValue, int.MaxValue);
-        roundIndex = 1;
+        roundIndex = 0;
         assessmentSessionId = CognitiveAssessmentService.BeginGame(
             "card_memory_battle",
             CognitiveProtocolRegistry.ProtocolVersion);
@@ -1034,6 +1039,12 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
 
         trialIndex++;
         pairAttemptCount++;
+        bool known = false;
+        foreach (var other in seenCards)
+            if (other && other != firstCard && !other.IsMatched() && other.GetCardID() == firstCard.GetCardID())
+                known = true;
+        seenCards.Add(firstCard);
+        seenCards.Add(secondCard);
         CognitiveAssessmentService.RecordTrial(assessmentSessionId, new CognitiveTrialRecord
         {
             trialIndex = trialIndex,
@@ -1048,7 +1059,8 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
             expectedAnswer = "same_card_id",
             userAnswer = matched ? "same_card_id" : "different_card_id",
             outcome = matched ? TrialOutcome.Correct : TrialOutcome.Incorrect,
-            reactionTimeMs = Mathf.RoundToInt(Mathf.Max(0f, Time.time - pairStartTime) * 1000f),
+            knownPair = known,
+            reactionTimeMs = Mathf.RoundToInt((totalPlayerFlipTime - pairThinkingStart) * 1000f),
             errorType = matched ? "" : "memory_mismatch"
         });
     }
@@ -1319,10 +1331,10 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
 
         battleEnded = true;
         UpdateBattleUI(win ? "勝利！" : "戰敗...");
-        CompleteCardAssessment(win);
         if (levelSelection != null)
             levelSelection.ShowCompletion(win, BuildStatusMessage(win ? "勝利！" : "戰敗..."));
         else LTCReturnHomeButton.Show();
+        CompleteCardAssessment(win);
     }
 
     private void CompleteCardAssessment(bool win)
@@ -1349,12 +1361,12 @@ public class GameController : MonoBehaviour, ICognitiveGamePauseTarget
             actionCount = pairAttemptCount,
             errorType = win ? "" : "battle_lost"
         });
-        CognitiveAssessmentService.CompleteGame(
+        var resultV5 = CognitiveAssessmentService.CompleteGame(
             assessmentSessionId,
             CognitiveDomain.WorkingMemory,
             0f,
-            (exactCardCount > 0 ? exactCardCount : rows * columns),win?(int?)mismatchCount:null,levelSelection?levelSelection.SelectedIndex+1:0);
-        MeadowUI.Result(4,win?"配對勝利！":"本局結束",null,levelSelection?levelSelection.SelectedIndex+1:0,$"成功　{matchedPairCount} 對|成功配對的組數。",$"失誤　{mismatchCount} 次|兩張牌沒有配成一對的次數。同關卡勝局才比較。","平均翻卡　"+(playerFlipCount>0?GetAverageFlipTime().ToString("F2")+" 秒":"—")+"|玩家翻牌總時間除以翻牌次數，包含思考和操作時間。");
+            (exactCardCount > 0 ? exactCardCount : rows * columns),win?mismatchCount:-1,levelSelection?levelSelection.SelectedIndex+1:0);
+        MeadowUI.Result(4,(win?"勝利":"結束")+$"　金幣 +{resultV5.coins}",resultV5,levelSelection?levelSelection.SelectedIndex+1:0,$"成功　{matchedPairCount} 對|成功配對的組數。",$"失誤　{mismatchCount} 次|兩張牌沒有配成一對的次數。同關卡勝局才比較。","平均翻卡　"+(playerFlipCount>0?GetAverageFlipTime().ToString("F2")+" 秒":"—")+"|玩家翻牌總時間除以翻牌次數，包含思考和操作時間。");
     }
 
     private struct CardSetup {
